@@ -136,6 +136,12 @@ proxy_config:
         Always set a short time range and a limit; use hits or stats_query to count before pulling raw lines.
       transport: http
       url: http://victorialogs-mcp.observability.svc.cluster.local:8081/mcp
+    prometheus:
+      access_groups:
+        - cluster-read
+      description: Query cluster metrics, alerts, rules and scrape targets in Prometheus with PromQL (read-only)
+      transport: http
+      url: http://prometheus-mcp.observability.svc.cluster.local:8080/mcp
     searxng:
       allow_all_keys: true
       description: Web search and page fetch through the LAN SearXNG (mcp-searxng)
