@@ -27,13 +27,13 @@ proxy_config:
       url: http://crawl4ai.ai.svc.cluster.local:11235/mcp/sse
     flux:
       access_groups:
-        - flux-readers
+        - cluster-read
       description: Flux and cluster state through the in-cluster Flux MCP server (read-only, no Secrets)
       transport: http
       url: http://flux-operator-mcp.flux-system.svc.cluster.local:9090/mcp
     flux_write:
       access_groups:
-        - flux-operators
+        - cluster-write
       allowed_tools:
         - reconcile_flux_resource
         - suspend_flux_reconciliation
@@ -41,6 +41,14 @@ proxy_config:
       description: Reconcile, suspend and resume Flux objects through the in-cluster Flux MCP server (no apply or delete)
       transport: http
       url: http://flux-operator-mcp-write.flux-system.svc.cluster.local:9090/mcp
+    talos:
+      access_groups:
+        - cluster-read
+      auth_type: bearer_token
+      auth_value: os.environ/TALOS_MCP_TOKEN
+      description: Talos node state, service logs and kernel log through the Sidero Labs MCP server (os:reader, read-only)
+      transport: http
+      url: http://talos-mcp.observability.svc.cluster.local:8080/mcp
     home_assistant:
       access_groups:
         - hass
