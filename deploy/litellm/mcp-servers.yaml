@@ -31,6 +31,16 @@ proxy_config:
       description: Flux and cluster state through the in-cluster Flux MCP server (read-only, no Secrets)
       transport: http
       url: http://flux-operator-mcp.flux-system.svc.cluster.local:9090/mcp
+    flux_write:
+      access_groups:
+        - flux-operators
+      allowed_tools:
+        - reconcile_flux_resource
+        - suspend_flux_reconciliation
+        - resume_flux_reconciliation
+      description: Reconcile, suspend and resume Flux objects through the in-cluster Flux MCP server (no apply or delete)
+      transport: http
+      url: http://flux-operator-mcp-write.flux-system.svc.cluster.local:9090/mcp
     home_assistant:
       access_groups:
         - hass
