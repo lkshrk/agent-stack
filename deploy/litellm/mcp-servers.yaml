@@ -123,6 +123,19 @@ proxy_config:
       description: Linear read-only MCP (owner key, no write tools listed)
       transport: http
       url: https://mcp.linear.app/mcp
+    victorialogs:
+      access_groups:
+        - cluster-read
+      auth_type: bearer_token
+      auth_value: os.environ/VICTORIALOGS_MCP_TOKEN
+      description: Query cluster, Talos and UniFi logs in VictoriaLogs with LogsQL (read-only)
+      instructions: |-
+        Pod logs: stream fields k_namespace_name, k_pod_name and app; entries also carry k_container_name and k_labels_*. Example: {k_namespace_name="ai", app="litellm"} error.
+        Talos service logs: stream fields node and talos-service. UniFi syslog: source:unifi, log_source:unifi-siem, hostname, app_name.
+        query needs start (and optionally end) as RFC3339 timestamps, e.g. 2026-12-06T05:00:00Z; relative values like 10m are rejected.
+        Always set a short time range and a limit; use hits or stats_query to count before pulling raw lines.
+      transport: http
+      url: http://victorialogs-mcp.observability.svc.cluster.local:8081/mcp
     searxng:
       allow_all_keys: true
       description: Web search and page fetch through the LAN SearXNG (mcp-searxng)
