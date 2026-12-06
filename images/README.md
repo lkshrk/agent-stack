@@ -11,7 +11,7 @@ Built from the repository root (`docker build -f images/<name>/Dockerfile .`) an
 
 `images/hermes/install-tools` installs the tools pinned in `images/hermes/mise.toml` (`kubectl`, `flux`, `helm`, `yq`, `crane`, `flate`, `just`, `gh`, `rg`) into `/usr/local/bin`, plus `skopeo` from Debian. mise is not left on `PATH`, so a project `.mise.toml` (h-cloud pins `flate`) can't swap them.
 
-`kubectl`, `flux` and `helm` use the pod's service account (in-cluster config).
+The pod gets no Kubernetes credentials, so `kubectl`, `flux` and `helm` only work offline (rendering, `flate`); Hermes reads the cluster through the LiteLLM MCP servers.
 
 ## GitHub token
 

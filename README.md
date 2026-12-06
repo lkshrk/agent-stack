@@ -18,7 +18,7 @@ Deployment manifests, secrets, RBAC and routes live in the h-cloud repository (`
 
 - **Models**: all LLM traffic goes through the LiteLLM gateway with Hermes' key.
 - **GitHub**: a classic PAT of the bot user `agent-npa` (`repo`, `workflow`, `read:packages`), the SOPS Secret `ai/hermes-github-token` in h-cloud, mounted as a file; git and `gh` read it on every call.
-- **Cluster**: the `hermes` service account reads everything except Secrets and may only request Flux reconciles.
+- **Cluster**: read-only through the LiteLLM cluster MCP servers (`flux`, `talos`, `victorialogs`, `prometheus`; group `cluster-read`) with Hermes' key; the pod has no Kubernetes credentials.
 
 ## Releases
 

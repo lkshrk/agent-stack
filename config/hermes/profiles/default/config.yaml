@@ -69,6 +69,22 @@ mcp_servers:
     url: http://litellm-proxy.ai.svc.cluster.local:4000/mcp/searxng
     headers:
       x-litellm-api-key: ${LITELLM_API_KEY}
+  flux:
+    url: http://litellm-proxy.ai.svc.cluster.local:4000/mcp/flux
+    headers:
+      x-litellm-api-key: ${LITELLM_API_KEY}
+  talos:
+    url: http://litellm-proxy.ai.svc.cluster.local:4000/mcp/talos
+    headers:
+      x-litellm-api-key: ${LITELLM_API_KEY}
+  victorialogs:
+    url: http://litellm-proxy.ai.svc.cluster.local:4000/mcp/victorialogs
+    headers:
+      x-litellm-api-key: ${LITELLM_API_KEY}
+  prometheus:
+    url: http://litellm-proxy.ai.svc.cluster.local:4000/mcp/prometheus
+    headers:
+      x-litellm-api-key: ${LITELLM_API_KEY}
 
 _config_version: 51
 
