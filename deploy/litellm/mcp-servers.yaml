@@ -25,6 +25,12 @@ proxy_config:
         Only public internet addresses are reachable. Sites that block automated readers still block it: report that instead of retrying.
       transport: sse
       url: http://crawl4ai.ai.svc.cluster.local:11235/mcp/sse
+    flux:
+      access_groups:
+        - flux-readers
+      description: Flux and cluster state through the in-cluster Flux MCP server (read-only, no Secrets)
+      transport: http
+      url: http://flux-operator-mcp.flux-system.svc.cluster.local:9090/mcp
     home_assistant:
       access_groups:
         - hass
