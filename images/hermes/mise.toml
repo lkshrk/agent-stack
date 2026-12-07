@@ -1,5 +1,5 @@
 [tools]
-kubectl = "1.37.2"
+kubectl = "1.37.3"
 flux2 = "2.10.1"
 helm = "4.3.2"
 yq = "4.54.3"
