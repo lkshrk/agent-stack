@@ -54,7 +54,7 @@
       "url": "https://github.com/vercel-labs/agent-skills",
       "path": "skills/web-design-guidelines",
       "ref": "main",
-      "sha": "1a2c79d4e6c4a2283dc2c614b6538cbe1ed5ca62"
+      "sha": "18e8440f8e9eebe072fe1617bf19af957e942a97"
     },
     "description": "Reviews UI code against Vercel's Web Interface Guidelines (accessibility, UX, interaction details); fetches the current rules at run time.",
     "domain": "Engineering",
@@ -89,7 +89,7 @@
       "url": "https://github.com/anthropics/claude-plugins-official",
       "path": "plugins/frontend-design",
       "ref": "main",
-      "sha": "b5b01ac4f889fec0c4c6bb89f27ca7c8574473f6"
+      "sha": "c976f697a0dd0ea98e9836908c6954f490674239"
     },
     "description": "Anthropic's frontend-design skill: distinctive, production-grade interfaces with high design quality, framework-neutral.",
     "domain": "Engineering",
@@ -106,7 +106,7 @@
       "url": "https://github.com/anthropics/claude-plugins-official",
       "path": "external_plugins/playwright",
       "ref": "main",
-      "sha": "b5b01ac4f889fec0c4c6bb89f27ca7c8574473f6"
+      "sha": "c976f697a0dd0ea98e9836908c6954f490674239"
     },
     "description": "Microsoft's Playwright MCP server for browser automation and end-to-end test debugging (runs npx @playwright/mcp@latest).",
     "domain": "Engineering",
