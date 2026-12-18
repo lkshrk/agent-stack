@@ -122,8 +122,8 @@
     "source": {
       "source": "github",
       "repo": "JuliusBrussee/caveman",
-      "ref": "v4.1.0",
-      "sha": "1e91f1306d602d4ca23618701b1185575ae1869b"
+      "ref": "v4.2.0",
+      "sha": "70f4f34e834893ea9af9f4fc6022266bd56d18b1"
     },
     "description": "Caveman compressed comms mode for Claude Code",
     "domain": "Productivity",
