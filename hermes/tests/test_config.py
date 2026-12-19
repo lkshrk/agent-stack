@@ -22,7 +22,11 @@ HERMES_SKILLS = ["upgrade-flux-cluster", "upgrade-deps", "wow-help", "wow-spec"]
 POLICY_KEYS = ("web.backend", "web.keyless_fallback", "web.keyless_rescue", "tools.connectors.enabled", "nous.guest",
                "agent.disabled_toolsets", "compression.threshold_tokens", "kanban.dispatch_in_gateway")
 
-PER_PROFILE_KEYS = ("model", "agent", "delegation", "mcp_servers", "plugins", "platform_toolsets", "kanban", "gateway")
+# Maps whose entries are ours, and pinned keys Hermes reads without declaring a default.
+FREE_FORM_KEYS = ("custom_providers", "mcp_servers", "platform_toolsets", "model")
+UNDECLARED_KEYS = {"agent.verbose", "agent.reasoning_effort", "skills.creation_nudge_interval", "terminal.lifetime_seconds",
+                   "group_sessions_per_user", "code_execution.timeout", "code_execution.max_tool_calls",
+                   "display.cleanup_progress"}
 
 
 def load(path: Path) -> dict:
@@ -66,13 +70,8 @@ class ConfigTest(unittest.TestCase):
         self.assertNotIn("multiplex_profiles", cfg.get("gateway") or {})
         self.assertEqual(cfg["kanban"], {"dispatch_in_gateway": False})
 
-    def test_managed_has_no_per_profile_keys(self):
-        cfg = managed()
-        for key in PER_PROFILE_KEYS:
-            self.assertNotIn(key, cfg, key)
-
     def test_reads_only_the_chosen_useful_skills(self):
-        self.assertEqual(default()["skills"]["external_dirs"], [str(USEFUL_SKILLS / s) for s in HERMES_SKILLS])
+        self.assertEqual(managed()["skills"]["external_dirs"], [str(USEFUL_SKILLS / s) for s in HERMES_SKILLS])
         self.assertFalse((PROFILES / "default" / "skills").exists())
 
     @unittest.skipUnless((REPO / "images").is_dir(), "needs the repository checkout")
@@ -85,7 +84,7 @@ class ConfigTest(unittest.TestCase):
         self.assertNotRegex(pin, r"@0{40}$")
 
     def test_litellm_mcp_include_uses_litellm_tool_names(self):
-        servers = default()["mcp_servers"]
+        servers = managed()["mcp_servers"]
         self.assertTrue(servers["linear_read"]["tools"]["include"])
         for server, spec in servers.items():
             include = (spec.get("tools") or {}).get("include")
@@ -109,7 +108,7 @@ class ConfigTest(unittest.TestCase):
         self.assertLess(cfg["compression"]["threshold_tokens"], 200_000)
 
     def test_mcp_secrets_are_env_references(self):
-        for server, spec in (default().get("mcp_servers") or {}).items():
+        for server, spec in (managed().get("mcp_servers") or {}).items():
             for header, value in (spec.get("headers") or {}).items():
                 self.assertRegex(value, r"^\$\{[A-Z][A-Z0-9_]*\}$", f"{server}:{header}")
 
@@ -136,6 +135,27 @@ class ConfigInImageTest(unittest.TestCase):
         from hermes_cli.config import _deep_merge
 
         self.assertEqual(_deep_merge(copy.deepcopy(default()), managed()), effective())
+
+    def test_pinned_keys_are_hermes_keys(self):
+        from hermes_cli.config_defaults import DEFAULT_CONFIG
+
+        def leaves(node, prefix=""):
+            for key, value in node.items():
+                path = f"{prefix}{key}"
+                if path in FREE_FORM_KEYS:
+                    continue
+                if isinstance(value, dict) and value:
+                    yield from leaves(value, f"{path}.")
+                else:
+                    yield path
+
+        for path in leaves(managed()):
+            if path in UNDECLARED_KEYS:
+                continue
+            node = DEFAULT_CONFIG
+            for part in path.split("."):
+                self.assertIn(part, node, f"{path}: Hermes no longer declares it; drop or rename the pin")
+                node = node[part]
 
     def test_policy_keys_are_hermes_keys(self):
         from hermes_cli.config_defaults import DEFAULT_CONFIG
@@ -212,7 +232,7 @@ class ConfigInImageTest(unittest.TestCase):
 
         saved = os.environ.get("HERMES_HOME")
         with tempfile.TemporaryDirectory() as tmp:
-            (Path(tmp) / "config.yaml").write_text(yaml.safe_dump({"skills": default()["skills"]}))
+            (Path(tmp) / "config.yaml").write_text(yaml.safe_dump({"skills": managed()["skills"]}))
             os.environ["HERMES_HOME"] = tmp
             try:
                 skill_utils._external_dirs_cache_clear()

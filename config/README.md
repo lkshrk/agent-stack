@@ -4,7 +4,7 @@ Hermes configuration baked into the `hermes` and `hermes-webui` images.
 
 | Path | Contents |
 | --- | --- |
-| `hermes/config.yaml` | Managed config (`/etc/hermes/config.yaml`), deep-merged on top of the profile's config: LiteLLM provider, auxiliary models, approvals, security |
+| `hermes/config.yaml` | Managed config (`/etc/hermes/config.yaml`): every setting we pin, deep-merged by Hermes on top of its own `/opt/data/config.yaml` and never migrated. Only values that differ from the pinned Hermes' defaults belong here |
 | `hermes/SOUL.md` | Hermes' rules, installed read-only into `$HERMES_HOME` on every start |
 | `hermes/snapshot.sh` | Nightly commit of `skills/` and `memories/` into a local history repository on the PVC |
 | `hermes/profiles/default/` | The only profile's `config.yaml` (h-cloud mounts it read-only over `/opt/data/config.yaml`) |
