@@ -86,7 +86,7 @@ mcp_servers:
     headers:
       x-litellm-api-key: ${LITELLM_API_KEY}
 
-_config_version: 51
+_config_version: 56
 
 database:
   journal_mode: wal
@@ -119,8 +119,6 @@ terminal:
 
 browser:
   inactivity_timeout: 120
-  extension_control:
-    enabled: false
 
 tool_loop_guardrails:
   warnings_enabled: true
