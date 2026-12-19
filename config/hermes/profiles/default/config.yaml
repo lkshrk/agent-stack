@@ -20,7 +20,6 @@ agent:
 delegation:
   max_concurrent_children: 2
   max_spawn_depth: 1
-  max_iterations: 250
 
 memory:
   provider: openviking
@@ -86,7 +85,7 @@ mcp_servers:
     headers:
       x-litellm-api-key: ${LITELLM_API_KEY}
 
-_config_version: 56
+_config_version: 59
 
 database:
   journal_mode: wal
@@ -210,3 +209,6 @@ updates:
   pre_update_backup: false
   backup_keep: 5
   non_interactive_local_changes: stash
+
+voice:
+  voice_chat_mode: chained
