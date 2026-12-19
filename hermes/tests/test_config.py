@@ -146,6 +146,30 @@ class ConfigInImageTest(unittest.TestCase):
                 self.assertIn(part, node, path)
                 node = node[part]
 
+    def test_profile_config_needs_no_migration(self):
+        import tempfile
+
+        from hermes_cli import config as hermes_config
+
+        shipped = (PROFILES / "default" / "config.yaml").read_bytes()
+        saved = os.environ.get("HERMES_HOME")
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "config.yaml"
+            path.write_bytes(shipped)
+            os.environ["HERMES_HOME"] = tmp
+            try:
+                results = hermes_config.migrate_config(interactive=False, quiet=True) or {}
+                migrated = path.read_bytes()
+            finally:
+                if saved is None:
+                    os.environ.pop("HERMES_HOME", None)
+                else:
+                    os.environ["HERMES_HOME"] = saved
+        pending = {key: value for key, value in results.items() if value}
+        hint = "the profile config is read-only in the pod; run scripts/hermes-migrate-config"
+        self.assertEqual(pending, {}, hint)
+        self.assertEqual(migrated, shipped, hint)
+
     def test_web_search_resolves_to_searxng(self):
         import tempfile
 

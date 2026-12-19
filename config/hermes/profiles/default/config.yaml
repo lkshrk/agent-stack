@@ -10,7 +10,6 @@ agent:
   max_turns: 150
   verbose: false
   reasoning_effort: medium
-  reasoning_overrides: {}
   service_tier: ''
   fast_auto_seconds: 60
   personalities: {}
@@ -145,7 +144,7 @@ compression:
   max_attempts: 3
   codex_app_server_auto: native
   codex_responses_native: false
-  codex_responses_compact_threshold: null
+  codex_responses_compact_threshold:
   protect_first_n: 3
   idle_compact_after_seconds: 0
   hygiene_max_turn_hold_seconds: 10
@@ -156,7 +155,7 @@ compression:
 prompt_caching:
   cache_ttl: 5m
 
-max_concurrent_sessions: null
+max_concurrent_sessions:
 
 group_sessions_per_user: true
 
@@ -165,9 +164,9 @@ streaming:
 
 platform_toolsets:
   cli:
-  - hermes-cli
+    - hermes-cli
   signal:
-  - hermes-signal
+    - hermes-signal
 
 stt:
   enabled: true
@@ -209,6 +208,5 @@ updates:
   pre_update_backup: false
   backup_keep: 5
   non_interactive_local_changes: stash
-
 voice:
   voice_chat_mode: chained
