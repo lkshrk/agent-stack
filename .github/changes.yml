@@ -33,4 +33,3 @@ hermes-webui:
   - 'images/hermes/profile.d/agent-path.sh'
   - 'images/hermes/gitconfig'
   - 'config/hermes/config.yaml'
-  - 'config/hermes/profiles/default/config.yaml'
