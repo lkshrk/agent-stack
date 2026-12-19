@@ -75,17 +75,12 @@ RUN mv /apptoo/server.py /apptoo/server.py.real \
  && test -f /app/venv/.deps_installed \
  && rm -rf /tmp/prebuild /tmp/prebuild.log
 
-# The WebUI reads only HERMES_CONFIG_PATH, without the PA's profile layer, so it gets the PA's merged config.
-COPY config/hermes/profiles/default/config.yaml /tmp/pa-config.yaml
+# The WebUI reads HERMES_CONFIG_PATH as its whole config, so the file carries the bundled Hermes' version stamp.
 RUN /app/venv/bin/python - <<'EOF'
 from pathlib import Path
-import hermes_yaml
-from hermes_cli.config import _deep_merge
+from hermes_cli.config_defaults import DEFAULT_CONFIG
 managed = Path("/etc/hermes/config.yaml")
-pa = Path("/tmp/pa-config.yaml")
-merged = _deep_merge(hermes_yaml.safe_load(pa.read_text()), hermes_yaml.safe_load(managed.read_text()))
-managed.write_text(hermes_yaml.safe_dump(merged, sort_keys=False, width=2**31 - 1))
-pa.unlink()
+managed.write_text(f"{managed.read_text()}\n_config_version: {DEFAULT_CONFIG['_config_version']}\n")
 EOF
 
 # Registry logins stay in the container, never on the backed-up /opt/data volume.

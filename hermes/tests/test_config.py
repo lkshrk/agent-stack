@@ -1,4 +1,3 @@
-import copy
 import os
 import unittest
 from pathlib import Path
@@ -14,8 +13,6 @@ except ImportError:
 IN_IMAGE = os.environ.get("AGENT_STACK_IN_IMAGE") == "1"
 REPO = Path(__file__).resolve().parents[2]
 CONFIG = REPO / "config" / "hermes"
-PROFILES = CONFIG / "profiles"
-INSTALLED = Path("/opt/agent-stack/hermes-profiles")
 USEFUL_SKILLS = Path("/opt/useful-skills/skills")
 HERMES_SKILLS = ["upgrade-flux-cluster", "upgrade-deps", "wow-help", "wow-spec"]
 
@@ -33,28 +30,8 @@ def load(path: Path) -> dict:
     return yaml.safe_load(path.read_text(encoding="utf-8")) or {}
 
 
-def deep_merge(base: dict, override: dict) -> dict:
-    """hermes_cli.config._deep_merge (v0.22.5), the managed overlay's merge."""
-    result = base.copy()
-    for key, value in override.items():
-        over_dict = isinstance(result.get(key), dict)
-        if over_dict and isinstance(value, dict):
-            result[key] = deep_merge(result[key], value)
-        elif not (over_dict and value is None):
-            result[key] = value
-    return result
-
-
 def managed() -> dict:
     return load(CONFIG / "config.yaml")
-
-
-def default() -> dict:
-    return load(PROFILES / "default" / "config.yaml")
-
-
-def effective() -> dict:
-    return deep_merge(copy.deepcopy(default()), managed())
 
 
 class ConfigTest(unittest.TestCase):
@@ -62,17 +39,13 @@ class ConfigTest(unittest.TestCase):
         if yaml is None:
             self.skipTest("needs PyYAML or hermes_yaml")
 
-    def test_only_the_default_profile_ships(self):
-        self.assertEqual(sorted(p.name for p in PROFILES.iterdir()), ["default"])
-
     def test_one_gateway_without_kanban_dispatch(self):
-        cfg = effective()
+        cfg = managed()
         self.assertNotIn("multiplex_profiles", cfg.get("gateway") or {})
         self.assertEqual(cfg["kanban"], {"dispatch_in_gateway": False})
 
     def test_reads_only_the_chosen_useful_skills(self):
         self.assertEqual(managed()["skills"]["external_dirs"], [str(USEFUL_SKILLS / s) for s in HERMES_SKILLS])
-        self.assertFalse((PROFILES / "default" / "skills").exists())
 
     @unittest.skipUnless((REPO / "images").is_dir(), "needs the repository checkout")
     def test_useful_skills_pin_matches_in_both_images(self):
@@ -95,7 +68,7 @@ class ConfigTest(unittest.TestCase):
                 self.assertRegex(name, rf"^{server}-[a-z_]+$", server)
 
     def test_no_nous_tool_routes(self):
-        cfg = effective()
+        cfg = managed()
         self.assertEqual(cfg["web"], {"backend": "searxng", "keyless_fallback": False, "keyless_rescue": False})
         self.assertIn("image_gen", cfg["agent"]["disabled_toolsets"])
         self.assertFalse(cfg["tools"]["connectors"]["enabled"])
@@ -103,7 +76,7 @@ class ConfigTest(unittest.TestCase):
         self.assertNotIn("base_url", cfg["model"])
 
     def test_compression_fits_the_compression_model(self):
-        cfg = effective()
+        cfg = managed()
         self.assertEqual(cfg["auxiliary"]["compression"]["model"], "anthropic/claude-haiku")
         self.assertLess(cfg["compression"]["threshold_tokens"], 200_000)
 
@@ -115,26 +88,8 @@ class ConfigTest(unittest.TestCase):
 
 @unittest.skipUnless(IN_IMAGE, "needs the Hermes image (AGENT_STACK_IN_IMAGE=1)")
 class ConfigInImageTest(unittest.TestCase):
-    def test_installed_profile_assets(self):
-        shipped = PROFILES / "default"
-        for asset in shipped.rglob("*"):
-            if asset.is_file():
-                self.assertEqual((INSTALLED / "default" / asset.relative_to(shipped)).read_bytes(), asset.read_bytes())
-        self.assertEqual(sorted(p.name for p in INSTALLED.iterdir()), ["default"])
-
-    def test_installed_assets_not_writable_by_hermes(self):
-        for path in [INSTALLED, *INSTALLED.rglob("*")]:
-            mode = path.lstat().st_mode
-            self.assertEqual(path.lstat().st_uid, 0, path)
-            self.assertFalse(mode & 0o022, path)
-
     def test_managed_config_installed(self):
         self.assertEqual(Path("/etc/hermes/config.yaml").read_bytes(), (CONFIG / "config.yaml").read_bytes())
-
-    def test_merge_matches_hermes(self):
-        from hermes_cli.config import _deep_merge
-
-        self.assertEqual(_deep_merge(copy.deepcopy(default()), managed()), effective())
 
     def test_pinned_keys_are_hermes_keys(self):
         from hermes_cli.config_defaults import DEFAULT_CONFIG
@@ -166,30 +121,6 @@ class ConfigInImageTest(unittest.TestCase):
                 self.assertIn(part, node, path)
                 node = node[part]
 
-    def test_profile_config_needs_no_migration(self):
-        import tempfile
-
-        from hermes_cli import config as hermes_config
-
-        shipped = (PROFILES / "default" / "config.yaml").read_bytes()
-        saved = os.environ.get("HERMES_HOME")
-        with tempfile.TemporaryDirectory() as tmp:
-            path = Path(tmp) / "config.yaml"
-            path.write_bytes(shipped)
-            os.environ["HERMES_HOME"] = tmp
-            try:
-                results = hermes_config.migrate_config(interactive=False, quiet=True) or {}
-                migrated = path.read_bytes()
-            finally:
-                if saved is None:
-                    os.environ.pop("HERMES_HOME", None)
-                else:
-                    os.environ["HERMES_HOME"] = saved
-        pending = {key: value for key, value in results.items() if value}
-        hint = "the profile config is read-only in the pod; run scripts/hermes-migrate-config"
-        self.assertEqual(pending, {}, hint)
-        self.assertEqual(migrated, shipped, hint)
-
     def test_web_search_resolves_to_searxng(self):
         import tempfile
 
@@ -198,7 +129,7 @@ class ConfigInImageTest(unittest.TestCase):
 
         saved = {k: os.environ.get(k) for k in ("HERMES_HOME", "SEARXNG_URL")}
         with tempfile.TemporaryDirectory() as tmp:
-            (Path(tmp) / "config.yaml").write_bytes((PROFILES / "default" / "config.yaml").read_bytes())
+            (Path(tmp) / "config.yaml").write_text("")
             os.environ.update(HERMES_HOME=tmp, SEARXNG_URL="http://searxng.invalid:8080")
             try:
                 self.assertEqual(hermes_config.load_config()["web"]["backend"], "searxng")

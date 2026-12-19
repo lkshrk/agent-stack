@@ -43,9 +43,6 @@ COPY --chmod=0755 images/hermes/cont-init.d/03-agent-stack /etc/cont-init.d/03-a
 RUN chmod 0755 /opt/agent/bin/* \
  && git config --system include.path /etc/gitconfig.d/agent
 
-COPY config/hermes/profiles/ /opt/agent-stack/hermes-profiles/
-RUN chmod -R u=rwX,go=rX /opt/agent-stack
-
 # Registry logins stay in the container, never on the backed-up /opt/data volume.
 ENV PATH="/opt/agent/bin:${PATH}" \
     HERMES_MANAGED_DIR=/etc/hermes \
