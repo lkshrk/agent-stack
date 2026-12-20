@@ -93,7 +93,7 @@ jobs:
       UV_PYTHON: "3.14"
       # Keep equal to the litellm-database image tag h-cloud deploys.
       # renovate: datasource=docker depName=ghcr.io/berriai/litellm-database
-      LITELLM_VERSION: v1.109.1
+      LITELLM_VERSION: v1.110.4
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -106,7 +106,7 @@ jobs:
       - name: Render each consumer
         run: for k in deploy/*/kustomization.yaml; do kustomize build "$(dirname "$k")" >/dev/null; done
       - name: Tests, LiteLLM guardrails against the deployed LiteLLM version
-        run: uv run --no-project --with "litellm==${LITELLM_VERSION#v}" --with httpx --with fastapi python3 -m unittest discover -s deploy/tests -v
+        run: uv run --no-project --with "litellm==${LITELLM_VERSION#v}" --with httpx --with fastapi --with semver python3 -m unittest discover -s deploy/tests -v
 
   images:
     needs: changes
