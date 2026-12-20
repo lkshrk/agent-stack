@@ -1,11 +1,22 @@
 """Check the LiteLLM MCP server catalogue and skills seed list that h-cloud deploys."""
 
+from http.server import BaseHTTPRequestHandler, HTTPServer
 import json
+import os
 from pathlib import Path
 import re
+import subprocess
+import sys
+import tempfile
+import threading
 import unittest
 
 import yaml
+
+try:
+    from litellm.repositories.plugin_publication import PluginPublicationError, resolve_plugin_version
+except ImportError:
+    resolve_plugin_version = None
 
 LITELLM = Path(__file__).resolve().parents[1] / "litellm"
 CREDENTIAL_KEYS = {"auth_value", "client_id", "client_secret", "api_key", "token"}
@@ -62,6 +73,82 @@ class SkillsSeedTest(unittest.TestCase):
 
     def test_seed_script_compiles(self):
         compile((LITELLM / "skills-seed.py").read_text(), "skills-seed.py", "exec")
+
+
+@unittest.skipIf(resolve_plugin_version is None, "needs litellm")
+class SkillsSeedUpdateTest(unittest.TestCase):
+    def setUp(self):
+        source = lambda sha: {"source": "github", "repo": "o/r", "ref": "main", "sha": sha}
+        self.plugins = {
+            "legacy": {"name": "legacy", "source": source("a"), "version": None, "description": "d"},
+            "versioned": {"name": "versioned", "source": source("a"), "version": "1.0.2", "description": "d"},
+            "unchanged": {"name": "unchanged", "source": source("b"), "version": "1.0.0", "description": "d"},
+        }
+        plugins = self.plugins
+
+        class Handler(BaseHTTPRequestHandler):
+            def log_message(self, *_):
+                pass
+
+            def reply(self, code, body):
+                data = json.dumps(body).encode()
+                self.send_response(code)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(data)))
+                self.end_headers()
+                self.wfile.write(data)
+
+            def do_GET(self):
+                self.reply(200, {"plugins": list(plugins.values())})
+
+            def do_POST(self):
+                self.reply(200, {})
+
+            def do_PUT(self):
+                name = self.path.rsplit("/", 1)[1]
+                body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+                version = resolve_plugin_version(body.get("version"), plugins[name]["version"], updating=True)
+                if isinstance(version, PluginPublicationError):
+                    self.reply(409, {"detail": {"error": str(version)}})
+                    return
+                plugins[name] = {**body, "name": name, "version": version}
+                self.reply(200, {})
+
+        self.server = HTTPServer(("127.0.0.1", 0), Handler)
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+        seed = [
+            {"name": "legacy", "source": source("c"), "description": "d"},
+            {"name": "versioned", "source": source("c"), "description": "d"},
+            {"name": "unchanged", "source": source("b"), "description": "d"},
+        ]
+        self.seed_file = tempfile.NamedTemporaryFile("w", suffix=".json", delete=False)
+        json.dump(seed, self.seed_file)
+        self.seed_file.close()
+
+    def tearDown(self):
+        self.server.shutdown()
+        os.unlink(self.seed_file.name)
+
+    def run_seed(self):
+        env = {
+            **os.environ,
+            "LITELLM_MASTER_KEY": "test",
+            "LITELLM_BASE": f"http://127.0.0.1:{self.server.server_port}",
+            "SKILLS_SEED": self.seed_file.name,
+        }
+        return subprocess.run(
+            [sys.executable, str(LITELLM / "skills-seed.py")], env=env, capture_output=True, text=True, timeout=60
+        )
+
+    def test_updates_legacy_and_versioned_plugins_once(self):
+        first = self.run_seed()
+        self.assertEqual(first.returncode, 0, first.stdout + first.stderr)
+        self.assertEqual(self.plugins["legacy"]["version"], "1.0.0")
+        self.assertEqual(self.plugins["versioned"]["version"], "1.0.3")
+        self.assertEqual(self.plugins["unchanged"]["version"], "1.0.0")
+        second = self.run_seed()
+        self.assertEqual(second.returncode, 0, second.stdout + second.stderr)
+        self.assertNotIn("update", second.stdout)
 
 
 if __name__ == "__main__":
