@@ -91,9 +91,9 @@ jobs:
     runs-on: ubuntu-latest
     env:
       UV_PYTHON: "3.14"
-      # Keep equal to the litellm-database image tag h-cloud deploys.
-      # renovate: datasource=docker depName=ghcr.io/berriai/litellm-database
-      LITELLM_VERSION: v1.110.4
+      # Keep equal to the litellm image tag h-cloud deploys.
+      # renovate: datasource=docker depName=ghcr.io/berriai/litellm
+      LITELLM_VERSION: 1.114.2
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
