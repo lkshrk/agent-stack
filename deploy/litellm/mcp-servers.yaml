@@ -1,170 +1,168 @@
 ---
 # Merged into the litellm-proxy HelmRelease values by valuesFrom; credentials stay os.environ/ references.
-proxy_config: &proxy_config
-  litellm_settings:
-    mcp_aliases:
-      context7: context7
-      linear: linear
-  mcp_servers:
-    context7:
-      allow_all_keys: true
-      description: Context7 library documentation MCP
-      transport: http
-      url: https://mcp.context7.com/mcp
-    crawl4ai:
-      allow_all_keys: true
-      allowed_tools:
-        - md
-        - html
-        - crawl
-      auth_type: bearer_token
-      auth_value: os.environ/CRAWL4AI_API_TOKEN
-      description: Read JavaScript-rendered pages through the LAN Crawl4AI (public internet only)
-      instructions: |-
-        Use md to read one page as Markdown when web_url_read returns an empty shell or a JavaScript-rendered page is missing its content. crawl takes several URLs at once; html returns cleaned HTML.
-        Only public internet addresses are reachable. Sites that block automated readers still block it: report that instead of retrying.
-      transport: sse
-      url: http://crawl4ai.ai.svc.cluster.local:11235/mcp/sse
-    flux:
-      access_groups:
-        - cluster-read
-      description: Flux and cluster state through the in-cluster Flux MCP server (read-only, no Secrets)
-      transport: http
-      url: http://flux-operator-mcp.flux-system.svc.cluster.local:9090/mcp
-    flux_write:
-      access_groups:
-        - cluster-write
-      allowed_tools:
-        - reconcile_flux_resource
-        - suspend_flux_reconciliation
-        - resume_flux_reconciliation
-      description: Reconcile, suspend and resume Flux objects through the in-cluster Flux MCP server (no apply or delete)
-      transport: http
-      url: http://flux-operator-mcp-write.flux-system.svc.cluster.local:9090/mcp
-    kube_debug:
-      access_groups:
-        - cluster-debug
-      allowed_tools:
-        - pods_exec
-        - pods_delete
-        - resources_create_or_update
-        - resources_delete
-        - resources_scale
-      description: Exec into pods, delete pods and Jobs, restart and scale workloads through the in-cluster Kubernetes MCP server (ClusterRole agent-debug, no Secrets)
-      transport: http
-      url: http://kubernetes-mcp.observability.svc.cluster.local:8080/mcp
-    talos:
-      access_groups:
-        - cluster-read
-      auth_type: bearer_token
-      auth_value: os.environ/TALOS_MCP_TOKEN
-      description: Talos node state, service logs and kernel log through the Sidero Labs MCP server (os:reader, read-only)
-      transport: http
-      url: http://talos-mcp.observability.svc.cluster.local:8080/mcp
-    home_assistant:
-      access_groups:
-        - hass
-      description: Home Assistant MCP (ha-mcp)
-      transport: http
-      url: http://ha-mcp.smarthome.svc.cluster.local:8086/mcp
-    linear:
-      access_groups:
-        - linear-agents
-      auth_type: bearer_token
-      auth_value: os.environ/LINEAR_API_KEY
-      description: Linear issue tracking MCP
-      transport: http
-      url: https://mcp.linear.app/mcp
-    linear_app:
-      access_groups:
-        - linear-app-agents
-      allowed_tools:
-        - save_issue
-        - save_comment
-        - prepare_file_upload
-        - get_issue
-        - list_issues
-        - list_comments
-        - get_project
-        - list_projects
-        - list_teams
-        - get_team
-        - list_issue_labels
-        - list_issue_statuses
-        - get_issue_status
-        - list_users
-        - get_user
-        - list_milestones
-        - get_milestone
-        - list_cycles
-        - get_document
-        - list_documents
-      auth_type: oauth2
-      client_id: os.environ/LINEAR_APP_CLIENT_ID
-      client_secret: os.environ/LINEAR_APP_CLIENT_SECRET
-      description: Linear as the agent app (sub-issues only, guarded)
-      oauth2_flow: client_credentials
-      scopes:
-        - read,write,app:assignable,app:mentionable
-      token_url: https://api.linear.app/oauth/token
-      transport: http
-      url: https://mcp.linear.app/mcp
-    linear_read:
-      access_groups:
-        - linear-readers
-      allowed_tools:
-        - get_issue
-        - list_issues
-        - list_comments
-        - get_project
-        - list_projects
-        - list_teams
-        - get_team
-        - list_issue_labels
-        - list_issue_statuses
-        - get_issue_status
-        - list_users
-        - get_user
-        - list_milestones
-        - get_milestone
-        - list_cycles
-        - get_document
-        - list_documents
-      auth_type: bearer_token
-      auth_value: os.environ/LINEAR_API_KEY
-      description: Linear read-only MCP (owner key, no write tools listed)
-      transport: http
-      url: https://mcp.linear.app/mcp
-    victorialogs:
-      access_groups:
-        - cluster-read
-      auth_type: bearer_token
-      auth_value: os.environ/VICTORIALOGS_MCP_TOKEN
-      description: Query cluster, Talos and UniFi logs in VictoriaLogs with LogsQL (read-only)
-      instructions: |-
-        Pod logs: stream fields k_namespace_name, k_pod_name and app; entries also carry k_container_name and k_labels_*. Example: {k_namespace_name="ai", app="litellm"} error.
-        Talos service logs: stream fields node and talos-service. UniFi syslog: source:unifi, log_source:unifi-siem, hostname, app_name.
-        query needs start (and optionally end) as RFC3339 timestamps, e.g. 2026-12-06T05:00:00Z; relative values like 10m are rejected.
-        Always set a short time range and a limit; use hits or stats_query to count before pulling raw lines.
-      transport: http
-      url: http://victorialogs-mcp.observability.svc.cluster.local:8081/mcp
-    prometheus:
-      access_groups:
-        - cluster-read
-      description: Query cluster metrics, alerts, rules and scrape targets in Prometheus with PromQL (read-only)
-      transport: http
-      url: http://prometheus-mcp.observability.svc.cluster.local:8080/mcp
-    searxng:
-      allow_all_keys: true
-      description: Web search and page fetch through the LAN SearXNG (mcp-searxng)
-      instructions: |-
-        Use searxng_web_search for current web information. Engines: Brave, Google CSE and Marginalia; safe search is strict.
-        Short keyword queries (e.g. "tokio select cancellation") rank better than full sentences.
-        Keep the default category; categories "it" returns mostly unrelated MDN and Docker Hub pages.
-        Use web_url_read to read a result page before relying on its content.
-      transport: http
-      url: http://mcp-searxng.ai.svc.cluster.local:8080/mcp
-# The litellm chart reads gateway.config.proxy_config; proxy_config serves the retired litellm-helm chart.
 gateway:
   config:
-    proxy_config: *proxy_config
+    proxy_config:
+      litellm_settings:
+        mcp_aliases:
+          context7: context7
+          linear: linear
+      mcp_servers:
+        context7:
+          allow_all_keys: true
+          description: Context7 library documentation MCP
+          transport: http
+          url: https://mcp.context7.com/mcp
+        crawl4ai:
+          allow_all_keys: true
+          allowed_tools:
+            - md
+            - html
+            - crawl
+          auth_type: bearer_token
+          auth_value: os.environ/CRAWL4AI_API_TOKEN
+          description: Read JavaScript-rendered pages through the LAN Crawl4AI (public internet only)
+          instructions: |-
+            Use md to read one page as Markdown when web_url_read returns an empty shell or a JavaScript-rendered page is missing its content. crawl takes several URLs at once; html returns cleaned HTML.
+            Only public internet addresses are reachable. Sites that block automated readers still block it: report that instead of retrying.
+          transport: sse
+          url: http://crawl4ai.ai.svc.cluster.local:11235/mcp/sse
+        flux:
+          access_groups:
+            - cluster-read
+          description: Flux and cluster state through the in-cluster Flux MCP server (read-only, no Secrets)
+          transport: http
+          url: http://flux-operator-mcp.flux-system.svc.cluster.local:9090/mcp
+        flux_write:
+          access_groups:
+            - cluster-write
+          allowed_tools:
+            - reconcile_flux_resource
+            - suspend_flux_reconciliation
+            - resume_flux_reconciliation
+          description: Reconcile, suspend and resume Flux objects through the in-cluster Flux MCP server (no apply or delete)
+          transport: http
+          url: http://flux-operator-mcp-write.flux-system.svc.cluster.local:9090/mcp
+        kube_debug:
+          access_groups:
+            - cluster-debug
+          allowed_tools:
+            - pods_exec
+            - pods_delete
+            - resources_create_or_update
+            - resources_delete
+            - resources_scale
+          description: Exec into pods, delete pods and Jobs, restart and scale workloads through the in-cluster Kubernetes MCP server (ClusterRole agent-debug, no Secrets)
+          transport: http
+          url: http://kubernetes-mcp.observability.svc.cluster.local:8080/mcp
+        talos:
+          access_groups:
+            - cluster-read
+          auth_type: bearer_token
+          auth_value: os.environ/TALOS_MCP_TOKEN
+          description: Talos node state, service logs and kernel log through the Sidero Labs MCP server (os:reader, read-only)
+          transport: http
+          url: http://talos-mcp.observability.svc.cluster.local:8080/mcp
+        home_assistant:
+          access_groups:
+            - hass
+          description: Home Assistant MCP (ha-mcp)
+          transport: http
+          url: http://ha-mcp.smarthome.svc.cluster.local:8086/mcp
+        linear:
+          access_groups:
+            - linear-agents
+          auth_type: bearer_token
+          auth_value: os.environ/LINEAR_API_KEY
+          description: Linear issue tracking MCP
+          transport: http
+          url: https://mcp.linear.app/mcp
+        linear_app:
+          access_groups:
+            - linear-app-agents
+          allowed_tools:
+            - save_issue
+            - save_comment
+            - prepare_file_upload
+            - get_issue
+            - list_issues
+            - list_comments
+            - get_project
+            - list_projects
+            - list_teams
+            - get_team
+            - list_issue_labels
+            - list_issue_statuses
+            - get_issue_status
+            - list_users
+            - get_user
+            - list_milestones
+            - get_milestone
+            - list_cycles
+            - get_document
+            - list_documents
+          auth_type: oauth2
+          client_id: os.environ/LINEAR_APP_CLIENT_ID
+          client_secret: os.environ/LINEAR_APP_CLIENT_SECRET
+          description: Linear as the agent app (sub-issues only, guarded)
+          oauth2_flow: client_credentials
+          scopes:
+            - read,write,app:assignable,app:mentionable
+          token_url: https://api.linear.app/oauth/token
+          transport: http
+          url: https://mcp.linear.app/mcp
+        linear_read:
+          access_groups:
+            - linear-readers
+          allowed_tools:
+            - get_issue
+            - list_issues
+            - list_comments
+            - get_project
+            - list_projects
+            - list_teams
+            - get_team
+            - list_issue_labels
+            - list_issue_statuses
+            - get_issue_status
+            - list_users
+            - get_user
+            - list_milestones
+            - get_milestone
+            - list_cycles
+            - get_document
+            - list_documents
+          auth_type: bearer_token
+          auth_value: os.environ/LINEAR_API_KEY
+          description: Linear read-only MCP (owner key, no write tools listed)
+          transport: http
+          url: https://mcp.linear.app/mcp
+        victorialogs:
+          access_groups:
+            - cluster-read
+          auth_type: bearer_token
+          auth_value: os.environ/VICTORIALOGS_MCP_TOKEN
+          description: Query cluster, Talos and UniFi logs in VictoriaLogs with LogsQL (read-only)
+          instructions: |-
+            Pod logs: stream fields k_namespace_name, k_pod_name and app; entries also carry k_container_name and k_labels_*. Example: {k_namespace_name="ai", app="litellm"} error.
+            Talos service logs: stream fields node and talos-service. UniFi syslog: source:unifi, log_source:unifi-siem, hostname, app_name.
+            query needs start (and optionally end) as RFC3339 timestamps, e.g. 2026-12-06T05:00:00Z; relative values like 10m are rejected.
+            Always set a short time range and a limit; use hits or stats_query to count before pulling raw lines.
+          transport: http
+          url: http://victorialogs-mcp.observability.svc.cluster.local:8081/mcp
+        prometheus:
+          access_groups:
+            - cluster-read
+          description: Query cluster metrics, alerts, rules and scrape targets in Prometheus with PromQL (read-only)
+          transport: http
+          url: http://prometheus-mcp.observability.svc.cluster.local:8080/mcp
+        searxng:
+          allow_all_keys: true
+          description: Web search and page fetch through the LAN SearXNG (mcp-searxng)
+          instructions: |-
+            Use searxng_web_search for current web information. Engines: Brave, Google CSE and Marginalia; safe search is strict.
+            Short keyword queries (e.g. "tokio select cancellation") rank better than full sentences.
+            Keep the default category; categories "it" returns mostly unrelated MDN and Docker Hub pages.
+            Use web_url_read to read a result page before relying on its content.
+          transport: http
+          url: http://mcp-searxng.ai.svc.cluster.local:8080/mcp
