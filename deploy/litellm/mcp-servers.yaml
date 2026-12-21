@@ -1,6 +1,6 @@
 ---
 # Merged into the litellm-proxy HelmRelease values by valuesFrom; credentials stay os.environ/ references.
-proxy_config:
+proxy_config: &proxy_config
   litellm_settings:
     mcp_aliases:
       context7: context7
@@ -164,3 +164,7 @@ proxy_config:
         Use web_url_read to read a result page before relying on its content.
       transport: http
       url: http://mcp-searxng.ai.svc.cluster.local:8080/mcp
+# The litellm chart reads gateway.config.proxy_config; proxy_config serves the retired litellm-helm chart.
+gateway:
+  config:
+    proxy_config: *proxy_config

@@ -28,7 +28,8 @@ class McpServersTest(unittest.TestCase):
         self.values = yaml.safe_load((LITELLM / "mcp-servers.yaml").read_text())
 
     def test_only_mcp_keys_are_merged_into_the_release(self):
-        self.assertEqual(set(self.values), {"proxy_config"})
+        self.assertEqual(set(self.values), {"proxy_config", "gateway"})
+        self.assertEqual(self.values["gateway"], {"config": {"proxy_config": self.values["proxy_config"]}})
         self.assertEqual(set(self.values["proxy_config"]), {"mcp_servers", "litellm_settings"})
         self.assertEqual(set(self.values["proxy_config"]["litellm_settings"]), {"mcp_aliases"})
 
