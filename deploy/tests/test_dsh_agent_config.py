@@ -169,7 +169,7 @@ class McpServersTest(unittest.TestCase):
         _, documents = load_entries("mcp-servers.yaml")
         self.assertEqual(len(documents), 1)
         self.servers = documents[0]
-        self.catalogue = yaml.safe_load((LITELLM / "mcp-servers.yaml").read_text())["proxy_config"]["mcp_servers"]
+        self.catalogue = yaml.safe_load((LITELLM / "mcp-servers.yaml").read_text())["gateway"]["config"]["proxy_config"]["mcp_servers"]
 
     def test_entries_have_only_upsert_keys(self):
         self.assertIsInstance(self.servers, list)
