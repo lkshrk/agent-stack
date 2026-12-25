@@ -183,7 +183,23 @@ def _list_error(args: dict) -> str | None:
 
 # Linear resolves a link to whatever it points at and ignores the type given.
 ENTITY_ID = re.compile(r"[A-Za-z0-9_-]+")
-DOCUMENT_LINK = re.compile(r"https://linear\.app/[A-Za-z0-9_-]+/document/[A-Za-z0-9_-]+")
+ENTITY_LINKS = {
+    kind: re.compile(r"https://linear\.app/[A-Za-z0-9_-]+/" + path)
+    for kind, path in {
+        "Issue": r"issue/[A-Za-z][A-Za-z0-9]*-[0-9]+(?:/[A-Za-z0-9_-]+)?",
+        "Project": r"project/[A-Za-z0-9_-]+(?:/(?:overview|activity|issues|updates))?",
+        "Document": r"document/[A-Za-z0-9_-]+",
+    }.items()
+}
+ENTITY_ID_ERROR = (
+    "entity id not allowed: pass the plain id, such as ABC-123, or a linear.app link of the requested type "
+    "(Issue, Project or Document) without query or fragment"
+)
+
+
+def _entity_id_allowed(kind: str, ref: str) -> bool:
+    link = ENTITY_LINKS.get(kind)
+    return bool(ENTITY_ID.fullmatch(ref) or link and link.fullmatch(ref))
 
 
 def _retrieve_error(args: dict) -> str | None:
@@ -204,11 +220,8 @@ def _retrieve_error(args: dict) -> str | None:
     for kind in [entity["type"] for entity in entities] + list(selections):
         if not isinstance(kind, str) or kind not in RETRIEVE_TYPES:
             return f"entity type {kind} not allowed"
-    for entity in entities:
-        if not ENTITY_ID.fullmatch(entity["id"]) and not (
-            entity["type"] == "Document" and DOCUMENT_LINK.fullmatch(entity["id"])
-        ):
-            return "entity id not allowed"
+    if not all(_entity_id_allowed(entity["type"], entity["id"]) for entity in entities):
+        return ENTITY_ID_ERROR
     return next(filter(None, map(_selection_error, selections.values())), None)
 
 

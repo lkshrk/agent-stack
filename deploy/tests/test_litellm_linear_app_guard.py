@@ -180,34 +180,77 @@ class GuardTest(unittest.IsolatedAsyncioTestCase):
         await self.assertAllowed("RetrieveEntities", {})
         await self.assertAllowed("RetrieveEntities", {"entities": [{"type": "Issue", "id": "ROU-1"}] * 10})
 
-    async def test_retrieve_ids_are_not_links(self):
-        document = "https://linear.app/acme/document/plan-0123456789ab"
-        self.assertIsNone(await self.decide("RetrieveEntities", {"entities": [{"type": "Document", "id": document}]}))
-        for kind, ref in (
-            ("Issue", "https://linear.app/acme/project/plan-0123456789ab"),
-            ("Document", "https://linear.app/acme/project/plan-0123456789ab"),
-            ("Issue", "https://linear.app/acme/inbox"),
-            ("Document", "https://linear.app/acme/inbox/document/x"),
-            ("Issue", "/acme/project/plan-0123456789ab"),
-            ("Document", "acme/document/plan-0123456789ab"),
-            ("Issue", document),
-            ("Document", document + "?x=1"),
-            ("Document", document + "#x"),
-            ("Document", document + "/"),
-            ("Document", document + "/../../project/x"),
-            ("Document", document + "\n"),
-            ("Document", document.replace("https", "http")),
-            ("Document", document.replace("linear.app", "linearXapp")),
-            ("Document", "x" + document),
+    async def test_retrieve_takes_links_of_the_type_asked_for(self):
+        links = {
+            "Issue": ("issue/ROU-1", "issue/ROU-1/fix-the-login-2"),
+            "Project": ("project/plan-0123456789ab",)
+            + tuple(f"project/plan-0123456789ab/{tab}" for tab in ("overview", "activity", "issues", "updates")),
+            "Document": ("document/plan-0123456789ab",),
+        }
+        for kind in sorted(guard.RETRIEVE_TYPES):
+            for target, paths in links.items():
+                for path in paths:
+                    with self.subTest(kind=kind, path=path):
+                        args = {"entities": [{"type": kind, "id": f"https://linear.app/acme/{path}"}]}
+                        expected = None if kind == target else guard.ENTITY_ID_ERROR
+                        self.assertEqual(await self.decide("RetrieveEntities", args), expected)
+
+    async def test_retrieve_other_links_denied(self):
+        base = "https://linear.app/acme"
+        issue_link, project, document = f"{base}/issue/ROU-1", f"{base}/project/plan-01", f"{base}/document/plan-01"
+        cases = [
+            (kind, link + tail)
+            for kind, link in (("Issue", issue_link), ("Issue", issue_link + "/fix"), ("Project", project), ("Document", document))
+            for tail in ("?x=1", "#comment-1", "/", "/a/b", "/..", "/../../inbox", "%2Fx", "\n", " ", ";x", "/\u00e4")
+        ]
+        for kind, link in (("Issue", issue_link), ("Project", project), ("Document", document)):
+            cases += [
+                (kind, link.replace("https", "http")),
+                (kind, link.replace("https", "HTTPS")),
+                (kind, link.replace("https:", "")),
+                (kind, link.removeprefix("https://")),
+                (kind, link.removeprefix("https://linear.app")),
+                (kind, link.replace("linear.app", "linearXapp")),
+                (kind, link.replace("linear.app", "linear.app.example.com")),
+                (kind, link.replace("linear.app", "example.com")),
+                (kind, link.replace("linear.app", "user@linear.app")),
+                (kind, link.replace("linear.app", "linear.app@example.com")),
+                (kind, link.replace("linear.app", "linear.app:443")),
+                (kind, link.replace("/acme", "")),
+                (kind, link.replace("/acme", "/acme/x")),
+                (kind, link.replace("/acme", "/..")),
+                (kind, link.replace("/acme", "/ac%6De")),
+                (kind, "x" + link),
+                (kind, "\n" + link),
+            ]
+        cases += [
+            ("Project", project + "/settings"),
+            ("Project", project + "/overview/x"),
+            ("Document", document + "/overview"),
+            ("Issue", f"{base}/issue/ROU"),
+            ("Issue", f"{base}/issue/plan-01ab"),
+            ("Issue", f"{base}/issue/a1234567-89ab-cdef-0123-456789abcdef"),
+            ("Issue", f"{base}/issue/ROU-\u0661"),
+            ("Issue", f"{base}/inbox"),
+            ("Issue", f"{base}/inbox/issue/ROU-1"),
+            ("Issue", f"{base}/review/ROU-1"),
             ("Issue", "ROU-1\n"),
             ("Issue", " ROU-1"),
-            ("Issue", "linear.app"),
-            ("Issue", "ROU%2F1"),
+            ("Issue", "ROU%2D1"),
             ("Issue", "\uff32OU-1"),
-        ):
+        ]
+        for kind, ref in cases:
             with self.subTest(kind=kind, ref=ref):
                 args = {"entities": [{"type": "Issue", "id": "ROU-1"}, {"type": kind, "id": ref}]}
-                self.assertEqual(await self.decide("RetrieveEntities", args), "entity id not allowed")
+                self.assertEqual(await self.decide("RetrieveEntities", args), guard.ENTITY_ID_ERROR)
+
+    async def test_refused_entity_id_says_what_to_pass(self):
+        args = {"entities": [{"type": "Issue", "id": "https://linear.app/acme/project/plan-01"}]}
+        self.assertEqual(
+            await self.decide("RetrieveEntities", args),
+            "entity id not allowed: pass the plain id, such as ABC-123, or a linear.app link of the requested type "
+            "(Issue, Project or Document) without query or fragment",
+        )
 
     async def test_retrieve_other_types_denied(self):
         for kind in ("Notification", "IssueDraft", "AiPromptMemory", "Customer", "PullRequest", "issue", None, ["Issue"]):
