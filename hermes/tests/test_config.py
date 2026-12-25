@@ -65,7 +65,14 @@ class ConfigTest(unittest.TestCase):
                 continue
             self.assertTrue(spec["url"].endswith(f"/mcp/{server}"), server)
             for name in include:
-                self.assertRegex(name, rf"^{server}-[a-z_]+$", server)
+                self.assertRegex(name, rf"^{server}-[A-Za-z_]+$", server)
+
+    @unittest.skipIf(IN_IMAGE, "the image does not contain deploy/")
+    def test_linear_include_matches_the_gateway_allowlist(self):
+        catalogue = load(REPO / "deploy" / "litellm" / "mcp-servers.yaml")
+        allowed = catalogue["gateway"]["config"]["proxy_config"]["mcp_servers"]["linear_read"]["allowed_tools"]
+        include = managed()["mcp_servers"]["linear_read"]["tools"]["include"]
+        self.assertEqual(include, [f"linear_read-{tool}" for tool in allowed])
 
     def test_no_nous_tool_routes(self):
         cfg = managed()

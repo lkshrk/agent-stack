@@ -131,28 +131,15 @@ gateway:
           access_groups:
             - linear-readers
           allowed_tools:
-            - get_issue
-            - list_issues
-            - list_comments
-            - get_project
-            - list_projects
-            - list_teams
-            - get_team
-            - list_issue_labels
-            - list_issue_statuses
-            - get_issue_status
-            - list_users
-            - get_user
-            - list_milestones
-            - get_milestone
-            - list_cycles
-            - get_document
-            - list_documents
             - DescribeEntityTypes
-            - QueryIssueActivity
+            - ListIssues
+            - ListProjects
+            - RetrieveEntities
           auth_type: bearer_token
           auth_value: os.environ/LINEAR_API_KEY
-          description: Linear read-only MCP (owner key, no write tools listed)
+          description: Linear issues and projects, read-only (owner key, guarded)
+          guardrails:
+            - linear-app-guard
           transport: http
           url: https://mcp.linear.app/mcp
         victorialogs:

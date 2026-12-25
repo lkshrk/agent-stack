@@ -1071,6 +1071,82 @@ class GraphQLLookupTest(unittest.IsolatedAsyncioTestCase):
             await lookup_with(lambda r: httpx.Response(200, json={"data": {}})).issue("ROU-1")
 
 
+class OwnerReadTest(unittest.TestCase):
+    def retrieve(self, kind="Issue", ref="ROU-1", **selections):
+        args = {"entities": [{"type": kind, "id": ref}]}
+        return guard.decide_owner_read("RetrieveEntities", {**args, "selectByType": selections} if selections else args)
+
+    def test_reads_issues_and_projects(self):
+        comments = {"select": {"body": True, "author": True, "replies": True}}
+        self.assertIsNone(self.retrieve(Issue={"description": True, "comments": comments, "project": True}))
+        self.assertIsNone(self.retrieve("Project", "plan-0123456789ab", Project={"content": True}))
+        for tool in ("ListIssues", "ListProjects"):
+            args = {"view": {"type": "All"}, "limit": 5, "select": {"title": True}}
+            self.assertIsNone(guard.decide_owner_read(tool, args))
+        search = {"view": {"type": "All"}, "filter": {"title": {"$contains": "login"}}}
+        self.assertIsNone(guard.decide_owner_read("ListIssues", search))
+
+    def test_other_tools_denied(self):
+        for tool in (
+            "get_document",
+            "list_documents",
+            "ListDocuments",
+            "ListInboxNotifications",
+            "QueryIssueActivity",
+            "SearchEntities",
+            "save_issue",
+            "CreateIssue",
+            "UpdateIssue",
+            "PostComment",
+            "PrepareFileUpload",
+            "",
+        ):
+            for args in ({}, {"id": "x"}):
+                with self.subTest(tool=tool, args=args):
+                    self.assertEqual(guard.decide_owner_read(tool, args), f"tool {tool} not allowed")
+
+    def test_private_types_denied(self):
+        for kind in ("Document", "Notification", "AiPromptMemory", "IssueDraft"):
+            with self.subTest(kind=kind):
+                self.assertEqual(self.retrieve(kind, "x"), f"entity type {kind} not allowed")
+                self.assertEqual(self.retrieve(**{kind: {"title": True}}), f"entity type {kind} not allowed")
+
+    def test_links_denied(self):
+        for kind, path in (("Issue", "issue/ROU-1"), ("Issue", "inbox"), ("Project", "project/plan-01")):
+            with self.subTest(path=path):
+                self.assertIn("entity id not allowed", self.retrieve(kind, f"https://linear.app/acme/{path}"))
+
+    def test_private_selections_denied(self):
+        for field in ("documents", "parentDocument", "subDocuments", "memories"):
+            for selection in (
+                {field: True},
+                {field: {"limit": 1}},
+                {"comments": {"select": {field: True}}},
+                {"comments": {"select": {"replies": {"select": {field: True}}}}},
+            ):
+                with self.subTest(selection=selection):
+                    reason = f"field {field} not allowed"
+                    self.assertEqual(self.retrieve(Issue=selection), reason)
+                    for tool in ("ListIssues", "ListProjects"):
+                        self.assertEqual(guard.decide_owner_read(tool, {"select": selection}), reason)
+
+    def test_personal_lists_denied(self):
+        for tool in ("ListIssues", "ListProjects"):
+            with self.subTest(tool=tool):
+                self.assertEqual(guard.decide_owner_read(tool, {"view": {"type": "MyActivity"}}), "view not allowed")
+                self.assertEqual(guard.decide_owner_read(tool, {"personal": True}), "personal not allowed")
+
+    def test_bad_shapes_denied(self):
+        for args in (
+            {"entities": None},
+            {"entities": [{"type": "Issue", "id": "ROU-1"}], "selectByType": None},
+            {"entities": [{"type": "Issue", "id": "ROU-1"}], "selectByType": {"Issue": None}},
+        ):
+            with self.subTest(args=args):
+                self.assertIsNotNone(guard.decide_owner_read("RetrieveEntities", args))
+        self.assertIsNotNone(guard.decide_owner_read("ListIssues", {"select": None}))
+
+
 try:
     from litellm.integrations.custom_guardrail import MCP_SERVER_GUARDRAILS_KEY
 except ImportError:
@@ -1121,6 +1197,16 @@ class LinearAppGuardTest(unittest.IsolatedAsyncioTestCase):
     async def test_guard_passes_other_servers(self):
         for server in ("linear", "context7"):
             await self.call(self.make(), "save_issue", {"title": "t"}, server=server)
+
+    async def test_guard_checks_the_owner_read_server(self):
+        instance = guard.LinearAppGuard(guardrail_name="linear-app-guard", event_hook="pre_mcp_call", default_on=False)
+        entities = [{"type": "Issue", "id": "ROU-1"}]
+        await self.call(instance, "RetrieveEntities", {"entities": entities}, server="linear_read")
+        await self.call(instance, "RetrieveEntities", server="linear_read")
+        for tool, arguments in (("save_issue", {}), ("RetrieveEntities", {"entities": [{"type": "Document", "id": "x"}]})):
+            with self.subTest(tool=tool), self.assertRaises(HTTPException) as caught:
+                await self.call(instance, tool, arguments, server="linear_read")
+            self.assertEqual(caught.exception.status_code, 403)
 
     async def test_guard_denies_top_level_create(self):
         with self.assertRaises(HTTPException) as caught:
