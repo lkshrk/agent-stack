@@ -181,6 +181,11 @@ def _list_error(args: dict) -> str | None:
     return _selection_error(args["select"]) if "select" in args else None
 
 
+# Linear resolves a link to whatever it points at and ignores the type given.
+ENTITY_ID = re.compile(r"[A-Za-z0-9_-]+")
+DOCUMENT_LINK = re.compile(r"https://linear\.app/[A-Za-z0-9_-]+/document/[A-Za-z0-9_-]+")
+
+
 def _retrieve_error(args: dict) -> str | None:
     error = _unknown_key(args, frozenset({"entities", "selectByType"}))
     if error:
@@ -199,6 +204,11 @@ def _retrieve_error(args: dict) -> str | None:
     for kind in [entity["type"] for entity in entities] + list(selections):
         if not isinstance(kind, str) or kind not in RETRIEVE_TYPES:
             return f"entity type {kind} not allowed"
+    for entity in entities:
+        if not ENTITY_ID.fullmatch(entity["id"]) and not (
+            entity["type"] == "Document" and DOCUMENT_LINK.fullmatch(entity["id"])
+        ):
+            return "entity id not allowed"
     return next(filter(None, map(_selection_error, selections.values())), None)
 
 

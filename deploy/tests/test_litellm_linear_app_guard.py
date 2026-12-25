@@ -180,6 +180,35 @@ class GuardTest(unittest.IsolatedAsyncioTestCase):
         await self.assertAllowed("RetrieveEntities", {})
         await self.assertAllowed("RetrieveEntities", {"entities": [{"type": "Issue", "id": "ROU-1"}] * 10})
 
+    async def test_retrieve_ids_are_not_links(self):
+        document = "https://linear.app/acme/document/plan-0123456789ab"
+        self.assertIsNone(await self.decide("RetrieveEntities", {"entities": [{"type": "Document", "id": document}]}))
+        for kind, ref in (
+            ("Issue", "https://linear.app/acme/project/plan-0123456789ab"),
+            ("Document", "https://linear.app/acme/project/plan-0123456789ab"),
+            ("Issue", "https://linear.app/acme/inbox"),
+            ("Document", "https://linear.app/acme/inbox/document/x"),
+            ("Issue", "/acme/project/plan-0123456789ab"),
+            ("Document", "acme/document/plan-0123456789ab"),
+            ("Issue", document),
+            ("Document", document + "?x=1"),
+            ("Document", document + "#x"),
+            ("Document", document + "/"),
+            ("Document", document + "/../../project/x"),
+            ("Document", document + "\n"),
+            ("Document", document.replace("https", "http")),
+            ("Document", document.replace("linear.app", "linearXapp")),
+            ("Document", "x" + document),
+            ("Issue", "ROU-1\n"),
+            ("Issue", " ROU-1"),
+            ("Issue", "linear.app"),
+            ("Issue", "ROU%2F1"),
+            ("Issue", "\uff32OU-1"),
+        ):
+            with self.subTest(kind=kind, ref=ref):
+                args = {"entities": [{"type": "Issue", "id": "ROU-1"}, {"type": kind, "id": ref}]}
+                self.assertEqual(await self.decide("RetrieveEntities", args), "entity id not allowed")
+
     async def test_retrieve_other_types_denied(self):
         for kind in ("Notification", "IssueDraft", "AiPromptMemory", "Customer", "PullRequest", "issue", None, ["Issue"]):
             with self.subTest(kind=kind):
