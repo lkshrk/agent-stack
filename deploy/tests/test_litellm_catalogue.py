@@ -68,7 +68,17 @@ class McpServersTest(unittest.TestCase):
         extra = set(servers["linear_app"]["allowed_tools"]) - unguarded
         self.assertLessEqual(unguarded, set(servers["linear_app"]["allowed_tools"]))
         self.assertEqual(
-            extra, {"save_issue", "save_comment", "prepare_file_upload", "PrepareFileUpload", "RetrieveEntities"}
+            extra,
+            {
+                "save_issue",
+                "save_comment",
+                "prepare_file_upload",
+                "CreateIssue",
+                "UpdateIssue",
+                "PostComment",
+                "PrepareFileUpload",
+                "RetrieveEntities",
+            },
         )
 
     def test_aliases_point_at_servers(self):

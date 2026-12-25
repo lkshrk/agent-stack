@@ -592,6 +592,255 @@ class GuardTest(unittest.IsolatedAsyncioTestCase):
         self.assertLess(loop.time() - start, 1)
 
 
+def ref(n):
+    return {"id": f"uuid-{n}"}
+
+
+class RenamedWriteToolsTest(unittest.IsolatedAsyncioTestCase):
+    TREE = (issue(1), issue(2, 1, APP), issue(3, 1, APP), issue(10), issue(11, 10, APP), issue(20, creator=APP))
+
+    async def decide(self, tool, args, *issues, **kwargs):
+        return await guard.decide(tool, args, FakeLookup(*(issues or self.TREE), **kwargs), POLICY)
+
+    async def create(self, *issues, **args):
+        return await self.decide("CreateIssue", {"title": "t", "parent": ref(1), **args}, *issues)
+
+    async def update(self, n, *issues, **args):
+        return await self.decide("UpdateIssue", {"issue": ref(n), **args}, *issues)
+
+    async def test_listing_scan_allowed(self):
+        for tool in ("CreateIssue", "UpdateIssue", "PostComment"):
+            with self.subTest(tool=tool):
+                self.assertIsNone(await self.decide(tool, {}))
+
+    async def test_create_allowed(self):
+        self.assertIsNone(
+            await self.create(
+                description="d",
+                team={"key": "ROU"},
+                priority=2,
+                labels=[{"name": "bug"}],
+                links=[{"url": "u"}],
+                relationships=[{"isBlockedBy": "uuid-2"}, {"isBlocking": "uuid-3"}, {"isRelatedTo": "uuid-1"}],
+            )
+        )
+
+    async def test_create_needs_a_parent(self):
+        self.assertEqual(await self.decide("CreateIssue", {"title": "t"}), "parent required")
+        for parent in (None, {}, {"id": None}, {"id": ""}, {"id": ["uuid-1"]}, "uuid-1", [ref(1)], {**ref(1), "key": "x"}):
+            with self.subTest(parent=parent):
+                self.assertEqual(await self.create(parent=parent), "parent must be an object with only an id")
+
+    async def test_create_tree_rules(self):
+        self.assertEqual(await self.create(parent=ref(20)), "root issue is not owner-created")
+        self.assertEqual(await self.create(parent=ref(99)), "parent not found")
+        self.assertIsNone(await self.create(parent=ref(2)))
+        deep = (issue(1), issue(2, 1, APP), issue(3, 2, APP))
+        self.assertEqual(await self.create(*deep, parent=ref(3)), "sub-issue depth exceeds limit")
+        self.assertIsNone(await self.create(issue(1, children=7)))
+        self.assertEqual(await self.create(issue(1, children=8)), "parent has too many children")
+
+    async def test_create_other_keys_denied(self):
+        for key in (
+            "template",
+            "formFieldValues",
+            "state",
+            "assignee",
+            "delegate",
+            "subscribers",
+            "sharedWith",
+            "releases",
+            "customerRequest",
+            "slaBreachDate",
+            "slaType",
+            "synced",
+            "parentId",
+            "duplicateOf",
+            "addLabels",
+            "somethingNew",
+        ):
+            for value in ({"id": "x"}, None):
+                with self.subTest(key=key, value=value):
+                    self.assertEqual(await self.create(**{key: value}), f"{key} not allowed")
+
+    async def test_create_labels(self):
+        for labels in (
+            None,
+            "bug",
+            ["bug"],
+            [None],
+            [{"id": "x"}],
+            [{"name": "bug", "id": "x"}],
+            [{"name": None}],
+            [{"name": "86F579DD-3529-498B-B531-56ECE905D2CC"}],
+            [{"name": "bug"}, {"name": " Epic "}],
+            [{"name": "Type › epic"}],
+            [{"name": "type/epic"}],
+        ):
+            with self.subTest(labels=labels):
+                self.assertIn("label", await self.create(labels=labels) or "")
+        self.assertIsNone(await self.create(labels=[{"name": "Repo › h-cloud"}]))
+
+    async def test_relations(self):
+        siblings = (issue(1), *(issue(n, 1, APP) for n in range(2, 15)))
+        for key, call in (
+            ("relationships", lambda *issues, **args: self.create(*issues, **args)),
+            ("issueRelations", lambda *issues, **args: self.update(2, *issues, **args)),
+        ):
+            for value in (
+                None,
+                {},
+                "uuid-3",
+                ["uuid-3"],
+                [{}],
+                [{"isBlocking": None}],
+                [{"isBlocking": ""}],
+                [{"isBlocking": ref(3)}],
+                [{"isBlocking": "uuid-3", "isDuplicateOf": "uuid-3"}],
+                [{"isDuplicateOf": "uuid-3"}],
+                [{"isDuplicatedBy": "uuid-3"}],
+                [{"unrelatedTo": "uuid-3"}],
+                [{"isRelatedTo": "uuid-3"}, {"isDuplicateOf": "uuid-3"}],
+            ):
+                with self.subTest(key=key, value=value):
+                    self.assertIn(key, await call(**{key: value}) or "")
+            for name in ("isBlocking", "isBlockedBy", "isRelatedTo"):
+                with self.subTest(key=key, name=name):
+                    self.assertIsNone(await call(**{key: [{name: "uuid-3"}]}))
+                    self.assertEqual(
+                        await call(**{key: [{name: "uuid-11"}]}), "relation target outside the issue's root"
+                    )
+                    self.assertEqual(await call(**{key: [{name: "uuid-99"}]}), "relation target not found")
+            many = [{"isBlocking": f"uuid-{n}"} for n in range(3, 14)]
+            self.assertIsNone(await call(*siblings, **{key: many[:10]}))
+            self.assertEqual(await call(*siblings, **{key: many}), "too many relations")
+
+    async def test_update_own_sub_issue_allowed(self):
+        self.assertIsNone(
+            await self.update(
+                2,
+                title="t",
+                description=[{"type": "patch", "value": "x"}],
+                priority=1,
+                labels=[{"type": "add", "labels": [{"name": "bug"}]}],
+                links=[{"url": "u", "title": "t"}],
+            )
+        )
+
+    async def test_update_needs_a_target(self):
+        for target in (None, {}, {"id": None}, {"id": ""}, {"id": 5}, "uuid-2", {**ref(2), "key": "x"}):
+            with self.subTest(target=target):
+                self.assertEqual(
+                    await self.decide("UpdateIssue", {"issue": target, "title": "t"}),
+                    "issue must be an object with only an id",
+                )
+        self.assertEqual(await self.decide("UpdateIssue", {"title": "t"}), "issue required")
+        self.assertEqual(await self.update(99, title="t"), "target issue not found")
+
+    async def test_update_other_keys_denied(self):
+        for key in (
+            "state",
+            "team",
+            "template",
+            "assignee",
+            "delegate",
+            "subscribers",
+            "sharedWith",
+            "releases",
+            "slaBreachDate",
+            "slaType",
+            "snoozedUntil",
+            "shouldSyncSlackThread",
+            "shouldUnsyncSlackThread",
+            "id",
+            "parentId",
+            "duplicateOf",
+            "removeLabels",
+            "somethingNew",
+        ):
+            for n in (1, 2):
+                for value in ({"id": "x"}, None):
+                    with self.subTest(key=key, n=n, value=value):
+                        self.assertEqual(await self.update(n, **{key: value}), f"{key} not allowed")
+
+    async def test_update_labels(self):
+        bug = [{"name": "bug"}]
+        for labels in (
+            None,
+            {},
+            bug,
+            ["bug"],
+            [{"type": "remove", "labels": bug}],
+            [{"type": "add", "labels": bug}, {"type": "remove", "labels": bug}],
+            [{"type": "add", "ids": ["x"]}],
+            [{"type": "add", "labels": bug, "ids": ["x"]}],
+            [{"type": "add", "labels": [{"id": "x"}]}],
+            [{"type": "add", "labels": None}],
+            [{"type": "add"}],
+            [{"labels": bug}],
+            [{"type": "add", "labels": [{"name": "EPIC"}]}],
+            [{"type": "add", "labels": bug}, {"type": "add", "labels": [{"name": "epic"}]}],
+        ):
+            with self.subTest(labels=labels):
+                self.assertIn("label", await self.update(2, labels=labels) or "")
+
+    async def test_update_parent(self):
+        self.assertIsNone(await self.update(2, parent=ref(1)))
+        self.assertIsNone(await self.update(2, parent=ref(10)))
+        self.assertEqual(await self.update(2, parent=None), "detaching parent not allowed")
+        for parent in ({}, {"id": None}, {"id": ""}, "uuid-1"):
+            with self.subTest(parent=parent):
+                self.assertEqual(await self.update(2, parent=parent), "parent must be an object with only an id")
+        self.assertEqual(await self.update(2, parent=ref(20)), "root issue is not owner-created")
+        self.assertEqual(await self.update(2, parent=ref(2)), "parent chain loops")
+        full = (issue(1), issue(2, 1, APP, children=1), issue(10))
+        self.assertEqual(
+            await self.update(2, *full, parent=ref(10)), "moving an issue with children not allowed"
+        )
+
+    async def test_update_owner_issue(self):
+        self.assertIsNone(
+            await self.update(1, links=[{"url": "u", "title": "t"}], issueRelations=[{"isBlockedBy": "uuid-2"}])
+        )
+        for args in (
+            {"title": "t"},
+            {"description": "d"},
+            {"priority": 1},
+            {"parent": ref(10)},
+            {"parent": None},
+            {"labels": [{"type": "add", "labels": [{"name": "bug"}]}]},
+        ):
+            with self.subTest(args=args):
+                self.assertIn("owner issue", await self.update(1, **args) or "")
+
+    async def test_lookup_failure_denied(self):
+        for tool, args in (
+            ("CreateIssue", {"title": "t", "parent": ref(1)}),
+            ("UpdateIssue", {"issue": ref(2), "title": "t"}),
+        ):
+            with self.subTest(tool=tool):
+                self.assertEqual(await self.decide(tool, args, error=RuntimeError("boom")), "lookup failed")
+
+    async def test_comment_only_on_an_issue(self):
+        self.assertIsNone(await self.decide("PostComment", {"body": "x", "target": {"type": "Issue", "id": "uuid-1"}}))
+        for kind in ("PullRequest", "PullRequestComment", "Comment", "Document", "Project", "Initiative", "issue", None):
+            with self.subTest(kind=kind):
+                self.assertEqual(
+                    await self.decide("PostComment", {"body": "x", "target": {"type": kind, "id": "uuid-1"}}),
+                    "comment target must be an issue",
+                )
+        for target in (None, "uuid-1", {}, ref(1), {"type": "Issue"}, {"type": "Issue", "id": None}, {"type": "Issue", "id": "uuid-1", "reviewFindingId": "x"}):
+            with self.subTest(target=target):
+                self.assertEqual(
+                    await self.decide("PostComment", {"body": "x", "target": target}), "comment target must be an issue"
+                )
+        self.assertEqual(await self.decide("PostComment", {"body": "x"}), "comment target must be an issue")
+        self.assertEqual(
+            await self.decide("PostComment", {"body": "x", "target": {"type": "Issue", "id": "x"}, "addToReview": False}),
+            "addToReview not allowed",
+        )
+
+
 try:
     import litellm  # noqa: F401
 except ImportError:
@@ -754,6 +1003,9 @@ class LinearAppGuardTest(unittest.IsolatedAsyncioTestCase):
             "PrepareFileUpload",
             "RetrieveEntities",
             "ListTeams",
+            "CreateIssue",
+            "UpdateIssue",
+            "PostComment",
         ):
             with self.subTest(tool=tool):
                 await self.scan(self.make(), tool)

@@ -76,6 +76,13 @@ UPLOAD_CONTENT_TYPES = frozenset({"image/png", "image/jpeg", "image/webp"})
 MAX_UPLOAD_BYTES = 10 * 1024 * 1024
 MAX_UPLOAD_FILENAME = 200
 UPLOAD_KEYS = frozenset({"filename", "contentType", "size"})
+PLAIN_ISSUE_KEYS = frozenset(
+    {"title", "description", "priority", "estimate", "dueDate", "project", "milestone", "cycle", "links"}
+)
+CREATE_KEYS = PLAIN_ISSUE_KEYS | {"parent", "team", "labels", "relationships"}
+UPDATE_KEYS = PLAIN_ISSUE_KEYS | {"issue", "parent", "labels", "issueRelations"}
+RELATIONSHIPS = {"isBlocking": "blocks", "isBlockedBy": "blockedBy", "isRelatedTo": "relatedTo"}
+LABEL_GROUP_SEPARATORS = re.compile(r"[›>/:]")
 
 
 UUID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
@@ -103,7 +110,7 @@ def _label_error(args: dict, keys: tuple[str, ...]) -> str | None:
         names, error = _label_names(key, args[key])
         if error:
             return error
-        if "epic" in names:
+        if any("epic" in map(_norm, LABEL_GROUP_SEPARATORS.split(name)) for name in names):
             return "label epic not allowed"
     return None
 
@@ -315,6 +322,84 @@ async def _save_issue(args: dict, lookup: Lookup, policy: Policy) -> str | None:
         memo.close()
 
 
+def _id_of(key: str, value) -> str:
+    if not isinstance(value, dict) or set(value) != {"id"} or not isinstance(value["id"], str) or not value["id"]:
+        raise _Denied(f"{key} must be an object with only an id")
+    return value["id"]
+
+
+def _names_of(labels) -> list[str]:
+    if not isinstance(labels, list) or not all(isinstance(label, dict) and set(label) == {"name"} for label in labels):
+        raise _Denied("labels must be a list of label names")
+    return [label["name"] for label in labels]
+
+
+def _added_names(operations) -> list[str]:
+    if not isinstance(operations, list) or not all(isinstance(operation, dict) for operation in operations):
+        raise _Denied("labels must be a list of operations")
+    names = []
+    for operation in operations:
+        if operation.get("type") != "add":
+            raise _Denied("label removal not allowed")
+        if set(operation) != {"type", "labels"}:
+            raise _Denied("label ids not allowed, use names")
+        names += _names_of(operation["labels"])
+    return names
+
+
+def _relations_of(key: str, value) -> dict[str, list[str]]:
+    if not isinstance(value, list) or not all(isinstance(relation, dict) and len(relation) == 1 for relation in value):
+        raise _Denied(f"{key} must be a list of single relations")
+    relations: dict[str, list[str]] = {}
+    for relation in value:
+        ((kind, ref),) = relation.items()
+        if kind not in RELATIONSHIPS:
+            raise _Denied(f"{key}: {kind} not allowed")
+        if not isinstance(ref, str) or not ref:
+            raise _Denied(f"{key}: {kind} must be an issue id")
+        relations.setdefault(RELATIONSHIPS[kind], []).append(ref)
+    return relations
+
+
+def _as_save_issue(tool: str, args: dict) -> dict:
+    creating = tool == "CreateIssue"
+    error = _unknown_key(args, CREATE_KEYS if creating else UPDATE_KEYS)
+    if error:
+        raise _Denied(error)
+    saved = {key: value for key, value in args.items() if key in PLAIN_ISSUE_KEYS or key == "team"}
+    if not creating:
+        if "issue" not in args:
+            raise _Denied("issue required")
+        saved["id"] = _id_of("issue", args["issue"])
+    if "parent" in args:
+        detaching = args["parent"] is None and not creating
+        saved["parentId"] = None if detaching else _id_of("parent", args["parent"])
+    if "labels" in args:
+        if creating:
+            saved["labels"] = _names_of(args["labels"])
+        else:
+            saved["addLabels"] = _added_names(args["labels"])
+    relations = "relationships" if creating else "issueRelations"
+    if relations in args:
+        saved.update(_relations_of(relations, args[relations]))
+    return saved
+
+
+def _comment_error(args: dict) -> str | None:
+    error = _unknown_key(args, frozenset({"body", "target"}))
+    if error:
+        return error
+    target = args.get("target")
+    if (
+        not isinstance(target, dict)
+        or set(target) != {"type", "id"}
+        or target["type"] != "Issue"
+        or not isinstance(target["id"], str)
+    ):
+        return "comment target must be an issue"
+    return None
+
+
 async def decide(tool: str, args: dict, lookup: Lookup, policy: Policy, timeout: float = LOOKUP_TIMEOUT) -> str | None:
     if tool in READ_TOOLS or tool == "save_comment":
         return None
@@ -324,11 +409,18 @@ async def decide(tool: str, args: dict, lookup: Lookup, policy: Policy, timeout:
         return _unknown_key(args, UPLOAD_KEYS) or _upload_error(args) if args else None
     if tool == "RetrieveEntities":
         return _retrieve_error(args) if args else None
-    if tool != "save_issue":
+    if tool == "PostComment":
+        return _comment_error(args) if args else None
+    if tool not in ("save_issue", "CreateIssue", "UpdateIssue"):
         return f"tool {tool} not allowed"
-    # LiteLLM's tools/list scan sends no arguments; Linear rejects an argumentless save_issue.
+    # LiteLLM's tools/list scan sends no arguments; Linear rejects an argumentless write.
     if not args:
         return None
+    if tool != "save_issue":
+        try:
+            args = _as_save_issue(tool, args)
+        except _Denied as denied:
+            return str(denied)
     try:
         return await asyncio.wait_for(_save_issue(args, lookup, policy), timeout)
     except Exception:
