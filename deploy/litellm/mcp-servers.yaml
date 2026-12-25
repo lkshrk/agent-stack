@@ -105,6 +105,8 @@ gateway:
           client_id: os.environ/LINEAR_APP_CLIENT_ID
           client_secret: os.environ/LINEAR_APP_CLIENT_SECRET
           description: Linear as the agent app (sub-issues only, guarded)
+          guardrails:
+            - linear-app-guard
           oauth2_flow: client_credentials
           scopes:
             - read,write,app:assignable,app:mentionable

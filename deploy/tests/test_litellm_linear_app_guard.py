@@ -590,6 +590,32 @@ class GraphQLLookupTest(unittest.IsolatedAsyncioTestCase):
             await lookup_with(lambda r: httpx.Response(200, json={"data": {}})).issue("ROU-1")
 
 
+try:
+    from litellm.integrations.custom_guardrail import MCP_SERVER_GUARDRAILS_KEY
+except ImportError:
+    MCP_SERVER_GUARDRAILS_KEY = None
+
+
+@unittest.skipIf(MCP_SERVER_GUARDRAILS_KEY is None, "per-server guardrails need litellm 1.115")
+class ServerScopeTest(unittest.TestCase):
+    def runs(self, **data):
+        from litellm.types.guardrails import GuardrailEventHooks
+
+        instance = guard.LinearAppGuard(guardrail_name="linear-app-guard", event_hook="pre_mcp_call", default_on=False)
+        return instance.should_run_guardrail(data=data, event_type=GuardrailEventHooks.pre_mcp_call)
+
+    def test_runs_only_on_a_server_that_lists_it(self):
+        self.assertTrue(self.runs(**{MCP_SERVER_GUARDRAILS_KEY: ["linear-app-guard"]}))
+        self.assertFalse(self.runs(**{MCP_SERVER_GUARDRAILS_KEY: []}))
+        self.assertFalse(self.runs())
+
+    def test_admin_opt_outs_do_not_skip_it(self):
+        for metadata in ({"disable_global_guardrails": True}, {"opted_out_global_guardrails": ["linear-app-guard"]}):
+            with self.subTest(metadata=metadata):
+                auth = {"user_api_key_metadata": metadata, "user_api_key_team_metadata": metadata}
+                self.assertTrue(self.runs(**{MCP_SERVER_GUARDRAILS_KEY: ["linear-app-guard"]}, metadata=auth))
+
+
 @unittest.skipIf(httpx is None, "litellm wiring needs httpx and fastapi")
 class LinearAppGuardTest(unittest.IsolatedAsyncioTestCase):
     def make(self, *issues, **kwargs):
