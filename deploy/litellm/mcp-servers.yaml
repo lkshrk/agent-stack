@@ -149,13 +149,6 @@ gateway:
             - get_document
             - list_documents
             - DescribeEntityTypes
-            - ListCycles
-            - ListDocuments
-            - ListIssueLabels
-            - ListIssues
-            - ListProjects
-            - ListTeams
-            - ListUsers
             - QueryIssueActivity
           auth_type: bearer_token
           auth_value: os.environ/LINEAR_API_KEY

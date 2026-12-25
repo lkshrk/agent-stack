@@ -73,7 +73,7 @@ class GuardTest(unittest.IsolatedAsyncioTestCase):
         for content_type in ("image/png", "image/jpeg", "image/webp"):
             with self.subTest(content_type=content_type):
                 await self.assertAllowed(
-                    "prepare_file_upload", {"filename": "shot.png", "contentType": content_type, "size": 2048}
+                    "prepare_file_upload", {"filename": content_type.replace("image/", "shot."), "contentType": content_type, "size": 2048}
                 )
 
     async def test_upload_size_bounds_allowed(self):
@@ -112,6 +112,29 @@ class GuardTest(unittest.IsolatedAsyncioTestCase):
                     "prepare_file_upload", {"filename": name, "contentType": "image/png", "size": 2048}
                 )
                 self.assertEqual(reason, "filename not allowed")
+
+    async def test_upload_filename_matches_its_content_type(self):
+        cases = [
+            ("shot.png", "image/png", True),
+            ("shot.PNG", "image/png", True),
+            ("shot.jpg", "image/jpeg", True),
+            ("shot.jpeg", "image/jpeg", True),
+            ("shot.webp", "image/webp", True),
+            ("shot.html", "image/png", False),
+            ("shot.png.svg", "image/png", False),
+            ("shot.png", "image/jpeg", False),
+            ("shot", "image/png", False),
+            ("png", "image/png", False),
+            (".png", "image/png", False),
+            ("sh\not.png", "image/png", False),
+            ("sh\x7fot.png", "image/png", False),
+            ("shot\u202egnp.png", "image/png", False),
+        ]
+        for tool in ("prepare_file_upload", "PrepareFileUpload"):
+            for name, content_type, allowed in cases:
+                with self.subTest(tool=tool, name=name, content_type=content_type):
+                    reason = await self.decide(tool, {"filename": name, "contentType": content_type, "size": 1})
+                    self.assertEqual(reason, None if allowed else "filename not allowed")
 
     async def test_upload_filename_at_limit_allowed(self):
         await self.assertAllowed(
@@ -155,6 +178,7 @@ class GuardTest(unittest.IsolatedAsyncioTestCase):
                     "RetrieveEntities", {"entities": [{"type": kind, "id": "x"}], "selectByType": {kind: {"url": True}}}
                 )
         await self.assertAllowed("RetrieveEntities", {})
+        await self.assertAllowed("RetrieveEntities", {"entities": [{"type": "Issue", "id": "ROU-1"}] * 10})
 
     async def test_retrieve_other_types_denied(self):
         for kind in ("Notification", "IssueDraft", "AiPromptMemory", "Customer", "PullRequest", "issue", None, ["Issue"]):
@@ -165,9 +189,61 @@ class GuardTest(unittest.IsolatedAsyncioTestCase):
                     {"entities": [{"type": "Issue", "id": "ROU-1"}, {"type": kind, "id": "x"}]},
                 )
 
+    async def test_split_worker_reads_its_epic(self):
+        fields = {"title": True, "description": True, "team": True, "subIssues": True}
+        for sub_issues in (True, {"offset": 0, "limit": 50}):
+            await self.assertAllowed(
+                "RetrieveEntities",
+                {
+                    "entities": [{"type": "Issue", "id": "ROU-1"}],
+                    "selectByType": {"Issue": {**fields, "subIssues": sub_issues}},
+                },
+            )
+
+    async def test_selections_stay_within_the_entity_read(self):
+        comments = {"select": {"body": True, "replies": {"select": {"body": {"grep": "x"}, "author": True}}}}
+        cases = [
+            (None, {"comments": comments, "description": {"offset": 0, "limit": 20}}),
+            ("field memories not allowed", {"memories": True}),
+            ("field memories not allowed", {"memories": {"select": {"content": True}}}),
+            ("field customerRequests not allowed", {"customerRequests": {"select": {"customer": True}}}),
+            ("field pullRequests not allowed", {"pullRequests": True}),
+            ("field addedByLinearTomorrow not allowed", {"addedByLinearTomorrow": True}),
+            ("select in project not allowed", {"project": {"select": {"name": True}}}),
+            ("field memories not allowed", {"comments": {"select": {"replies": {"select": {"memories": True}}}}}),
+            ("select in author not allowed", {"comments": {"select": {"author": {"select": {"name": True}}}}}),
+            ("field title: unknown selection", {"title": {"expand": True}}),
+            ("field title: unknown selection", {"title": "yes"}),
+            ("selection must be an object of fields", ["title"]),
+            ("selection must be an object of fields", None),
+            ("selection must be an object of fields", {"comments": {"select": True}}),
+        ]
+        for reason, selection in cases:
+            with self.subTest(selection=selection):
+                retrieve = {"entities": [{"type": "Issue", "id": "ROU-1"}], "selectByType": {"Issue": selection}}
+                self.assertEqual(await self.decide("RetrieveEntities", retrieve), reason)
+                for tool in sorted(guard.LIST_TOOLS):
+                    self.assertEqual(await self.decide(tool, {"select": selection}), reason)
+
+    async def test_list_tools_reach_no_personal_lists(self):
+        for tool in sorted(guard.LIST_TOOLS):
+            with self.subTest(tool=tool):
+                await self.assertAllowed(tool, {})
+                self.assertEqual(await self.decide(tool, {"personal": True}), "personal not allowed")
+                self.assertEqual(await self.decide(tool, {"includePrivate": True}), "includePrivate not allowed")
+                for view in ({"type": "MyActivity"}, {"type": "CustomView", "id": "x"}, {}, {"type": ["All"]}, "MyActivity", None):
+                    self.assertEqual(await self.decide(tool, {"view": view}), "view not allowed")
+        await self.assertAllowed("ListIssues", {"view": {"type": "Team", "teamId": "x", "facet": "all"}, "limit": 50})
+
     async def test_retrieve_bad_shapes_denied(self):
         issue_ref = [{"type": "Issue", "id": "ROU-1"}]
         for args in (
+            {"entities": issue_ref * 11},
+            {"entities": issue_ref, "include": ["memories"]},
+            {"entities": [{"type": "Issue", "id": "ROU-1", "select": {"memories": True}}]},
+            {"entities": [{"type": "Issue"}]},
+            {"entities": [{"type": "Issue", "id": ""}]},
+            {"entities": [{"type": "Issue", "id": ["ROU-1"]}]},
             {"entities": None},
             {"entities": []},
             {"entities": {"type": "Issue", "id": "ROU-1"}},
