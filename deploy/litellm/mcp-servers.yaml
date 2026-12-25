@@ -101,6 +101,9 @@ gateway:
             - list_cycles
             - get_document
             - list_documents
+            - CreateIssue
+            - UpdateIssue
+            - PostComment
             - PrepareFileUpload
             - RetrieveEntities
             - DescribeEntityTypes

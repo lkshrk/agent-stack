@@ -84,7 +84,16 @@ class McpServersTest(unittest.TestCase):
         self.assertLessEqual(unguarded, set(servers["linear_app"]["allowed_tools"]))
         self.assertEqual(
             extra,
-            {"save_issue", "save_comment", "prepare_file_upload", "PrepareFileUpload", "RetrieveEntities"}
+            {
+                "save_issue",
+                "save_comment",
+                "prepare_file_upload",
+                "CreateIssue",
+                "UpdateIssue",
+                "PostComment",
+                "PrepareFileUpload",
+                "RetrieveEntities",
+            }
             | guard.LIST_TOOLS,
         )
 
