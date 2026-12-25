@@ -51,8 +51,36 @@ READ_TOOLS = frozenset(
         "list_cycles",
         "get_document",
         "list_documents",
+        "DescribeEntityTypes",
+        "QueryIssueActivity",
     }
 )
+LIST_TOOLS = frozenset(
+    {"ListCycles", "ListDocuments", "ListIssueLabels", "ListIssues", "ListProjects", "ListTeams", "ListUsers"}
+)
+LIST_KEYS = frozenset(
+    """archiveMode filter filters includeGroups includeRetired limit name orderBy orderDirection owners parent query
+    select selector skip team view workspace""".split()
+)
+VIEW_TYPES = frozenset(
+    "All Cycle Initiative IssueLabel Project ProjectLabel ProjectMilestone Team User Workspace".split()
+)
+RETRIEVE_TYPES = frozenset({"Issue", "Document", "Project", "ProjectMilestone", "Team", "User", "WorkflowState"})
+MAX_ENTITIES = 10
+# Linear adds fields without notice, and some lead to private entities, so only these may be selected.
+SELECT_FIELDS = frozenset(
+    """addedToProjectAt archivedAt assignee attachments author authorName body botActor canceledAt children color
+    comments completedAt completedIssueCountHistory completedScopeHistory content createdAt creator cycle cycleId
+    delegate description displayName documents dueDate endsAt estimate estimateScale gitBranchName group groupType
+    headings health icon id identifier inheritedFrom isCurrent isGroup isNext isPrevious isResolved isResolvingComment
+    issueCountHistory issueStates key labels lead leadTeam links members milestones name number owners parent
+    parentDocument parentIssue parentTeam position priority private progress progressRatio project projectMilestone
+    quotedText relations replies resolvedAt resolvedBy retired retiredAt role scopeHistory sortOrder startDate
+    startedAt startsAt stateHistory stateType statistics status statusType subDocuments subIssues subTeams targetDate
+    team teams timezone title trashed triageEnabled updatedAt updatedBy url visibility workspaceLevel""".split()
+)
+SELECT_OPERATIONS = frozenset({"select", "offset", "limit", "grep"})
+NESTED_SELECT_FIELDS = frozenset({"comments", "replies"})
 
 logger = logging.getLogger("LiteLLM Proxy")
 
@@ -62,9 +90,10 @@ FORBIDDEN_UPDATE_KEYS = ("state", "team", "duplicateOf", "template", "labels")
 ASSIGN_KEYS = ("delegate", "delegateId", "assignee", "assigneeId")
 RELATION_KEYS = ("blocks", "blockedBy", "relatedTo", "removeBlocks", "removeBlockedBy", "removeRelatedTo")
 MAX_RELATIONS = 10
-UPLOAD_CONTENT_TYPES = frozenset({"image/png", "image/jpeg", "image/webp"})
+UPLOAD_EXTENSIONS = {"image/png": (".png",), "image/jpeg": (".jpg", ".jpeg"), "image/webp": (".webp",)}
 MAX_UPLOAD_BYTES = 10 * 1024 * 1024
 MAX_UPLOAD_FILENAME = 200
+UPLOAD_KEYS = frozenset({"filename", "contentType", "size"})
 
 
 UUID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
@@ -99,15 +128,101 @@ def _label_error(args: dict, keys: tuple[str, ...]) -> str | None:
 
 def _upload_error(args: dict) -> str | None:
     content_type = args.get("contentType")
-    if not isinstance(content_type, str) or content_type not in UPLOAD_CONTENT_TYPES:
+    if not isinstance(content_type, str) or content_type not in UPLOAD_EXTENSIONS:
         return "content type not allowed"
     size = args.get("size")
     if type(size) is not int or not 1 <= size <= MAX_UPLOAD_BYTES:
         return "upload size not allowed"
     name = args.get("filename")
-    if not isinstance(name, str) or not name.strip() or len(name) > MAX_UPLOAD_FILENAME or any(c in name for c in "/\\\0"):
+    if (
+        not isinstance(name, str)
+        or len(name) > MAX_UPLOAD_FILENAME
+        or not name.isprintable()
+        or any(c in name for c in "/\\")
+        or os.path.splitext(name)[1].lower() not in UPLOAD_EXTENSIONS[content_type]
+    ):
         return "filename not allowed"
     return None
+
+
+def _unknown_key(args: dict, allowed: frozenset[str]) -> str | None:
+    extra = sorted(set(args) - allowed)
+    return f"{extra[0]} not allowed" if extra else None
+
+
+def _selection_error(selection) -> str | None:
+    if not isinstance(selection, dict):
+        return "selection must be an object of fields"
+    for field, value in selection.items():
+        if field not in SELECT_FIELDS:
+            return f"field {field} not allowed"
+        if value is True:
+            continue
+        if not isinstance(value, dict) or not set(value) <= SELECT_OPERATIONS:
+            return f"field {field}: unknown selection"
+        if "select" in value:
+            if field not in NESTED_SELECT_FIELDS:
+                return f"select in {field} not allowed"
+            error = _selection_error(value["select"])
+            if error:
+                return error
+    return None
+
+
+def _list_error(args: dict) -> str | None:
+    error = _unknown_key(args, LIST_KEYS)
+    if error:
+        return error
+    if "view" in args:
+        view = args["view"]
+        kind = view.get("type") if isinstance(view, dict) else None
+        if not isinstance(kind, str) or kind not in VIEW_TYPES:
+            return "view not allowed"
+    return _selection_error(args["select"]) if "select" in args else None
+
+
+# Linear resolves a link to whatever it points at and ignores the type given.
+ENTITY_ID = re.compile(r"[A-Za-z0-9_-]+")
+ENTITY_LINKS = {
+    kind: re.compile(r"https://linear\.app/[A-Za-z0-9_-]+/" + path)
+    for kind, path in {
+        "Issue": r"issue/[A-Za-z][A-Za-z0-9]*-[0-9]+(?:/[A-Za-z0-9_-]+)?",
+        "Project": r"project/[A-Za-z0-9_-]+(?:/(?:overview|activity|issues|updates))?",
+        "Document": r"document/[A-Za-z0-9_-]+",
+    }.items()
+}
+ENTITY_ID_ERROR = (
+    "entity id not allowed: pass the plain id, such as ABC-123, or a linear.app link of the requested type "
+    "(Issue, Project or Document) without query or fragment"
+)
+
+
+def _entity_id_allowed(kind: str, ref: str) -> bool:
+    link = ENTITY_LINKS.get(kind)
+    return bool(ENTITY_ID.fullmatch(ref) or link and link.fullmatch(ref))
+
+
+def _retrieve_error(args: dict) -> str | None:
+    error = _unknown_key(args, frozenset({"entities", "selectByType"}))
+    if error:
+        return error
+    entities = args.get("entities")
+    if not isinstance(entities, list) or not all(
+        isinstance(entity, dict) and set(entity) == {"type", "id"} and isinstance(entity["id"], str) and entity["id"]
+        for entity in entities
+    ):
+        return "entities must be a list of types and ids"
+    if not 1 <= len(entities) <= MAX_ENTITIES:
+        return f"entities must name 1 to {MAX_ENTITIES}"
+    selections = args.get("selectByType", {})
+    if not isinstance(selections, dict):
+        return "selectByType must be an object"
+    for kind in [entity["type"] for entity in entities] + list(selections):
+        if not isinstance(kind, str) or kind not in RETRIEVE_TYPES:
+            return f"entity type {kind} not allowed"
+    if not all(_entity_id_allowed(entity["type"], entity["id"]) for entity in entities):
+        return ENTITY_ID_ERROR
+    return next(filter(None, map(_selection_error, selections.values())), None)
 
 
 class _Denied(Exception):
@@ -291,6 +406,12 @@ async def decide(tool: str, args: dict, lookup: Lookup, policy: Policy, timeout:
         return None
     if tool == "prepare_file_upload":
         return _upload_error(args) if args else None
+    if tool == "PrepareFileUpload":
+        return _unknown_key(args, UPLOAD_KEYS) or _upload_error(args) if args else None
+    if tool in LIST_TOOLS:
+        return _list_error(args)
+    if tool == "RetrieveEntities":
+        return _retrieve_error(args) if args else None
     if tool != "save_issue":
         return f"tool {tool} not allowed"
     # LiteLLM's tools/list scan sends no arguments; Linear rejects an argumentless save_issue.

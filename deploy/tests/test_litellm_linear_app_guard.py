@@ -73,7 +73,7 @@ class GuardTest(unittest.IsolatedAsyncioTestCase):
         for content_type in ("image/png", "image/jpeg", "image/webp"):
             with self.subTest(content_type=content_type):
                 await self.assertAllowed(
-                    "prepare_file_upload", {"filename": "shot.png", "contentType": content_type, "size": 2048}
+                    "prepare_file_upload", {"filename": content_type.replace("image/", "shot."), "contentType": content_type, "size": 2048}
                 )
 
     async def test_upload_size_bounds_allowed(self):
@@ -113,10 +113,226 @@ class GuardTest(unittest.IsolatedAsyncioTestCase):
                 )
                 self.assertEqual(reason, "filename not allowed")
 
+    async def test_upload_filename_matches_its_content_type(self):
+        cases = [
+            ("shot.png", "image/png", True),
+            ("shot.PNG", "image/png", True),
+            ("shot.jpg", "image/jpeg", True),
+            ("shot.jpeg", "image/jpeg", True),
+            ("shot.webp", "image/webp", True),
+            ("shot.html", "image/png", False),
+            ("shot.png.svg", "image/png", False),
+            ("shot.png", "image/jpeg", False),
+            ("shot", "image/png", False),
+            ("png", "image/png", False),
+            (".png", "image/png", False),
+            ("sh\not.png", "image/png", False),
+            ("sh\x7fot.png", "image/png", False),
+            ("shot\u202egnp.png", "image/png", False),
+        ]
+        for tool in ("prepare_file_upload", "PrepareFileUpload"):
+            for name, content_type, allowed in cases:
+                with self.subTest(tool=tool, name=name, content_type=content_type):
+                    reason = await self.decide(tool, {"filename": name, "contentType": content_type, "size": 1})
+                    self.assertEqual(reason, None if allowed else "filename not allowed")
+
     async def test_upload_filename_at_limit_allowed(self):
         await self.assertAllowed(
             "prepare_file_upload", {"filename": "a" * 196 + ".png", "contentType": "image/png", "size": 2048}
         )
+
+    async def test_new_upload_name_follows_the_same_rules(self):
+        good = {"filename": "shot.png", "contentType": "image/png", "size": 2048}
+        await self.assertAllowed("PrepareFileUpload", {})
+        await self.assertAllowed("PrepareFileUpload", good)
+        cases = [
+            ("content type not allowed", {"contentType": "image/svg+xml"}),
+            ("content type not allowed", {"contentType": "image/png; charset=utf-8"}),
+            ("content type not allowed", {"contentType": None}),
+            ("upload size not allowed", {"size": 0}),
+            ("upload size not allowed", {"size": 10 * 1024 * 1024 + 1}),
+            ("upload size not allowed", {"size": True}),
+            ("filename not allowed", {"filename": "../shot.png"}),
+            ("filename not allowed", {"filename": "a" * 201}),
+            ("filename not allowed", {"filename": None}),
+            ("issue not allowed", {"issue": {"id": "uuid-1"}}),
+            ("issue not allowed", {"issue": None}),
+        ]
+        for reason, change in cases:
+            with self.subTest(change=change):
+                self.assertEqual(await self.decide("PrepareFileUpload", {**good, **change}), reason)
+
+    async def test_new_read_tools_allowed(self):
+        for tool, args in (
+            ("ListIssues", {"view": {"type": "All"}}),
+            ("QueryIssueActivity", {"issues": [{"id": "ROU-1"}], "include": ["comments"]}),
+            ("DescribeEntityTypes", {"types": ["Issue"]}),
+        ):
+            with self.subTest(tool=tool):
+                await self.assertAllowed(tool, args)
+
+    async def test_retrieve_covers_the_old_get_tools(self):
+        for kind in ("Issue", "Document", "Project", "ProjectMilestone", "Team", "User", "WorkflowState"):
+            with self.subTest(kind=kind):
+                await self.assertAllowed(
+                    "RetrieveEntities", {"entities": [{"type": kind, "id": "x"}], "selectByType": {kind: {"url": True}}}
+                )
+        await self.assertAllowed("RetrieveEntities", {})
+        await self.assertAllowed("RetrieveEntities", {"entities": [{"type": "Issue", "id": "ROU-1"}] * 10})
+
+    async def test_retrieve_takes_links_of_the_type_asked_for(self):
+        links = {
+            "Issue": ("issue/ROU-1", "issue/ROU-1/fix-the-login-2"),
+            "Project": ("project/plan-0123456789ab",)
+            + tuple(f"project/plan-0123456789ab/{tab}" for tab in ("overview", "activity", "issues", "updates")),
+            "Document": ("document/plan-0123456789ab",),
+        }
+        for kind in sorted(guard.RETRIEVE_TYPES):
+            for target, paths in links.items():
+                for path in paths:
+                    with self.subTest(kind=kind, path=path):
+                        args = {"entities": [{"type": kind, "id": f"https://linear.app/acme/{path}"}]}
+                        expected = None if kind == target else guard.ENTITY_ID_ERROR
+                        self.assertEqual(await self.decide("RetrieveEntities", args), expected)
+
+    async def test_retrieve_other_links_denied(self):
+        base = "https://linear.app/acme"
+        issue_link, project, document = f"{base}/issue/ROU-1", f"{base}/project/plan-01", f"{base}/document/plan-01"
+        cases = [
+            (kind, link + tail)
+            for kind, link in (("Issue", issue_link), ("Issue", issue_link + "/fix"), ("Project", project), ("Document", document))
+            for tail in ("?x=1", "#comment-1", "/", "/a/b", "/..", "/../../inbox", "%2Fx", "\n", " ", ";x", "/\u00e4")
+        ]
+        for kind, link in (("Issue", issue_link), ("Project", project), ("Document", document)):
+            cases += [
+                (kind, link.replace("https", "http")),
+                (kind, link.replace("https", "HTTPS")),
+                (kind, link.replace("https:", "")),
+                (kind, link.removeprefix("https://")),
+                (kind, link.removeprefix("https://linear.app")),
+                (kind, link.replace("linear.app", "linearXapp")),
+                (kind, link.replace("linear.app", "linear.app.example.com")),
+                (kind, link.replace("linear.app", "example.com")),
+                (kind, link.replace("linear.app", "user@linear.app")),
+                (kind, link.replace("linear.app", "linear.app@example.com")),
+                (kind, link.replace("linear.app", "linear.app:443")),
+                (kind, link.replace("/acme", "")),
+                (kind, link.replace("/acme", "/acme/x")),
+                (kind, link.replace("/acme", "/..")),
+                (kind, link.replace("/acme", "/ac%6De")),
+                (kind, "x" + link),
+                (kind, "\n" + link),
+            ]
+        cases += [
+            ("Project", project + "/settings"),
+            ("Project", project + "/overview/x"),
+            ("Document", document + "/overview"),
+            ("Issue", f"{base}/issue/ROU"),
+            ("Issue", f"{base}/issue/plan-01ab"),
+            ("Issue", f"{base}/issue/a1234567-89ab-cdef-0123-456789abcdef"),
+            ("Issue", f"{base}/issue/ROU-\u0661"),
+            ("Issue", f"{base}/inbox"),
+            ("Issue", f"{base}/inbox/issue/ROU-1"),
+            ("Issue", f"{base}/review/ROU-1"),
+            ("Issue", "ROU-1\n"),
+            ("Issue", " ROU-1"),
+            ("Issue", "ROU%2D1"),
+            ("Issue", "\uff32OU-1"),
+        ]
+        for kind, ref in cases:
+            with self.subTest(kind=kind, ref=ref):
+                args = {"entities": [{"type": "Issue", "id": "ROU-1"}, {"type": kind, "id": ref}]}
+                self.assertEqual(await self.decide("RetrieveEntities", args), guard.ENTITY_ID_ERROR)
+
+    async def test_refused_entity_id_says_what_to_pass(self):
+        args = {"entities": [{"type": "Issue", "id": "https://linear.app/acme/project/plan-01"}]}
+        self.assertEqual(
+            await self.decide("RetrieveEntities", args),
+            "entity id not allowed: pass the plain id, such as ABC-123, or a linear.app link of the requested type "
+            "(Issue, Project or Document) without query or fragment",
+        )
+
+    async def test_retrieve_other_types_denied(self):
+        for kind in ("Notification", "IssueDraft", "AiPromptMemory", "Customer", "PullRequest", "issue", None, ["Issue"]):
+            with self.subTest(kind=kind):
+                await self.assertDenied(
+                    "not allowed",
+                    "RetrieveEntities",
+                    {"entities": [{"type": "Issue", "id": "ROU-1"}, {"type": kind, "id": "x"}]},
+                )
+
+    async def test_split_worker_reads_its_epic(self):
+        fields = {"title": True, "description": True, "team": True, "subIssues": True}
+        for sub_issues in (True, {"offset": 0, "limit": 50}):
+            await self.assertAllowed(
+                "RetrieveEntities",
+                {
+                    "entities": [{"type": "Issue", "id": "ROU-1"}],
+                    "selectByType": {"Issue": {**fields, "subIssues": sub_issues}},
+                },
+            )
+
+    async def test_selections_stay_within_the_entity_read(self):
+        comments = {"select": {"body": True, "replies": {"select": {"body": {"grep": "x"}, "author": True}}}}
+        cases = [
+            (None, {"comments": comments, "description": {"offset": 0, "limit": 20}}),
+            ("field memories not allowed", {"memories": True}),
+            ("field memories not allowed", {"memories": {"select": {"content": True}}}),
+            ("field customerRequests not allowed", {"customerRequests": {"select": {"customer": True}}}),
+            ("field pullRequests not allowed", {"pullRequests": True}),
+            ("field addedByLinearTomorrow not allowed", {"addedByLinearTomorrow": True}),
+            ("select in project not allowed", {"project": {"select": {"name": True}}}),
+            ("field memories not allowed", {"comments": {"select": {"replies": {"select": {"memories": True}}}}}),
+            ("select in author not allowed", {"comments": {"select": {"author": {"select": {"name": True}}}}}),
+            ("field title: unknown selection", {"title": {"expand": True}}),
+            ("field title: unknown selection", {"title": "yes"}),
+            ("selection must be an object of fields", ["title"]),
+            ("selection must be an object of fields", None),
+            ("selection must be an object of fields", {"comments": {"select": True}}),
+        ]
+        for reason, selection in cases:
+            with self.subTest(selection=selection):
+                retrieve = {"entities": [{"type": "Issue", "id": "ROU-1"}], "selectByType": {"Issue": selection}}
+                self.assertEqual(await self.decide("RetrieveEntities", retrieve), reason)
+                for tool in sorted(guard.LIST_TOOLS):
+                    self.assertEqual(await self.decide(tool, {"select": selection}), reason)
+
+    async def test_list_tools_reach_no_personal_lists(self):
+        for tool in sorted(guard.LIST_TOOLS):
+            with self.subTest(tool=tool):
+                await self.assertAllowed(tool, {})
+                self.assertEqual(await self.decide(tool, {"personal": True}), "personal not allowed")
+                self.assertEqual(await self.decide(tool, {"includePrivate": True}), "includePrivate not allowed")
+                for view in ({"type": "MyActivity"}, {"type": "CustomView", "id": "x"}, {}, {"type": ["All"]}, "MyActivity", None):
+                    self.assertEqual(await self.decide(tool, {"view": view}), "view not allowed")
+        await self.assertAllowed("ListIssues", {"view": {"type": "Team", "teamId": "x", "facet": "all"}, "limit": 50})
+
+    async def test_retrieve_bad_shapes_denied(self):
+        issue_ref = [{"type": "Issue", "id": "ROU-1"}]
+        for args in (
+            {"entities": issue_ref * 11},
+            {"entities": issue_ref, "include": ["memories"]},
+            {"entities": [{"type": "Issue", "id": "ROU-1", "select": {"memories": True}}]},
+            {"entities": [{"type": "Issue"}]},
+            {"entities": [{"type": "Issue", "id": ""}]},
+            {"entities": [{"type": "Issue", "id": ["ROU-1"]}]},
+            {"entities": None},
+            {"entities": []},
+            {"entities": {"type": "Issue", "id": "ROU-1"}},
+            {"entities": ["ROU-1"]},
+            {"selectByType": {"Issue": {"title": True}}},
+            {"entities": issue_ref, "selectByType": {"Notification": {"id": True}}},
+            {"entities": issue_ref, "selectByType": ["Issue"]},
+            {"entities": issue_ref, "selectByType": None},
+        ):
+            with self.subTest(args=args):
+                self.assertIsNotNone(await self.decide("RetrieveEntities", args))
+
+    async def test_unported_linear_tools_denied(self):
+        for tool in ("SearchEntities", "ListInboxNotifications", "CreateFile", "BulkUpdateIssue", "DeleteIssue", "listissues"):
+            for args in ({}, {"id": "x"}):
+                with self.subTest(tool=tool, args=args):
+                    self.assertEqual(await self.decide(tool, args), f"tool {tool} not allowed")
 
     async def test_attachment_tools_denied(self):
         for tool in ("prepare_attachment_upload", "create_attachment", "create_attachment_from_upload"):
@@ -677,7 +893,16 @@ class LinearAppGuardTest(unittest.IsolatedAsyncioTestCase):
         self.assertIs(result, inputs)
 
     async def test_listing_scan_shows_allowed_tools(self):
-        for tool in ("save_issue", "save_comment", "prepare_file_upload", "get_issue", "list_teams"):
+        for tool in (
+            "save_issue",
+            "save_comment",
+            "prepare_file_upload",
+            "get_issue",
+            "list_teams",
+            "PrepareFileUpload",
+            "RetrieveEntities",
+            "ListTeams",
+        ):
             with self.subTest(tool=tool):
                 await self.scan(self.make(), tool)
 
