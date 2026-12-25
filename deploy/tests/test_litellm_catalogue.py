@@ -47,6 +47,11 @@ class McpServersTest(unittest.TestCase):
                 self.assertTrue(server["url"].startswith(("https://", "http://")))
                 self.assertIn(server["transport"], ("http", "sse"))
 
+    def test_only_the_linear_app_server_lists_its_guard(self):
+        servers = self.values["proxy_config"]["mcp_servers"]
+        listed = {name: server["guardrails"] for name, server in servers.items() if "guardrails" in server}
+        self.assertEqual(listed, {"linear_app": ["linear-app-guard"]})
+
     def test_aliases_point_at_servers(self):
         servers = self.values["proxy_config"]["mcp_servers"]
         for alias, target in self.values["proxy_config"]["litellm_settings"]["mcp_aliases"].items():
