@@ -25,6 +25,13 @@ CREDENTIAL_KEYS = {"auth_value", "client_id", "client_secret", "api_key", "token
 SHA = re.compile(r"^[0-9a-f]{40}$")
 
 
+def load_guard():
+    spec = importlib.util.spec_from_file_location("linear_app_guard", LITELLM / "linear_app_guard.py")
+    guard = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(guard)
+    return guard
+
+
 class McpServersTest(unittest.TestCase):
     def setUp(self):
         self.document = yaml.safe_load((LITELLM / "mcp-servers.yaml").read_text())
@@ -55,9 +62,7 @@ class McpServersTest(unittest.TestCase):
         self.assertEqual(listed, {"linear_app": ["linear-app-guard"]})
 
     def test_guard_shows_every_tool_the_linear_app_server_allows(self):
-        spec = importlib.util.spec_from_file_location("linear_app_guard", LITELLM / "linear_app_guard.py")
-        guard = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(guard)
+        guard = load_guard()
         for tool in self.values["proxy_config"]["mcp_servers"]["linear_app"]["allowed_tools"]:
             with self.subTest(tool=tool):
                 self.assertIsNone(asyncio.run(guard.decide(tool, {}, None, None)))
@@ -66,9 +71,21 @@ class McpServersTest(unittest.TestCase):
         servers = self.values["proxy_config"]["mcp_servers"]
         unguarded = set(servers["linear_read"]["allowed_tools"])
         extra = set(servers["linear_app"]["allowed_tools"]) - unguarded
+        guard = load_guard()
+        for tool in unguarded:
+            for args in (
+                {"personal": True},
+                {"view": {"type": "MyActivity"}},
+                {"select": {"memories": True}},
+                {"entities": [{"type": "Notification", "id": "x"}]},
+            ):
+                with self.subTest(tool=tool, args=args):
+                    self.assertIsNone(asyncio.run(guard.decide(tool, args, None, None)), "needs the guard linear_read lacks")
         self.assertLessEqual(unguarded, set(servers["linear_app"]["allowed_tools"]))
         self.assertEqual(
-            extra, {"save_issue", "save_comment", "prepare_file_upload", "PrepareFileUpload", "RetrieveEntities"}
+            extra,
+            {"save_issue", "save_comment", "prepare_file_upload", "PrepareFileUpload", "RetrieveEntities"}
+            | guard.LIST_TOOLS,
         )
 
     def test_aliases_point_at_servers(self):
