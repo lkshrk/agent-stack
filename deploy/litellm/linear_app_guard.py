@@ -51,8 +51,18 @@ READ_TOOLS = frozenset(
         "list_cycles",
         "get_document",
         "list_documents",
+        "DescribeEntityTypes",
+        "ListCycles",
+        "ListDocuments",
+        "ListIssueLabels",
+        "ListIssues",
+        "ListProjects",
+        "ListTeams",
+        "ListUsers",
+        "QueryIssueActivity",
     }
 )
+RETRIEVE_TYPES = frozenset({"Issue", "Document", "Project", "ProjectMilestone", "Team", "User", "WorkflowState"})
 
 logger = logging.getLogger("LiteLLM Proxy")
 
@@ -65,6 +75,7 @@ MAX_RELATIONS = 10
 UPLOAD_CONTENT_TYPES = frozenset({"image/png", "image/jpeg", "image/webp"})
 MAX_UPLOAD_BYTES = 10 * 1024 * 1024
 MAX_UPLOAD_FILENAME = 200
+UPLOAD_KEYS = frozenset({"filename", "contentType", "size"})
 
 
 UUID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
@@ -107,6 +118,24 @@ def _upload_error(args: dict) -> str | None:
     name = args.get("filename")
     if not isinstance(name, str) or not name.strip() or len(name) > MAX_UPLOAD_FILENAME or any(c in name for c in "/\\\0"):
         return "filename not allowed"
+    return None
+
+
+def _unknown_key(args: dict, allowed: frozenset[str]) -> str | None:
+    extra = sorted(set(args) - allowed)
+    return f"{extra[0]} not allowed" if extra else None
+
+
+def _retrieve_error(args: dict) -> str | None:
+    entities = args.get("entities")
+    if not isinstance(entities, list) or not entities or not all(isinstance(entity, dict) for entity in entities):
+        return "entities must be a list of types and ids"
+    selection = args.get("selectByType", {})
+    if not isinstance(selection, dict):
+        return "selectByType must be an object"
+    for kind in [entity.get("type") for entity in entities] + list(selection):
+        if not isinstance(kind, str) or kind not in RETRIEVE_TYPES:
+            return f"entity type {kind} not allowed"
     return None
 
 
@@ -291,6 +320,10 @@ async def decide(tool: str, args: dict, lookup: Lookup, policy: Policy, timeout:
         return None
     if tool == "prepare_file_upload":
         return _upload_error(args) if args else None
+    if tool == "PrepareFileUpload":
+        return _unknown_key(args, UPLOAD_KEYS) or _upload_error(args) if args else None
+    if tool == "RetrieveEntities":
+        return _retrieve_error(args) if args else None
     if tool != "save_issue":
         return f"tool {tool} not allowed"
     # LiteLLM's tools/list scan sends no arguments; Linear rejects an argumentless save_issue.

@@ -118,6 +118,74 @@ class GuardTest(unittest.IsolatedAsyncioTestCase):
             "prepare_file_upload", {"filename": "a" * 196 + ".png", "contentType": "image/png", "size": 2048}
         )
 
+    async def test_new_upload_name_follows_the_same_rules(self):
+        good = {"filename": "shot.png", "contentType": "image/png", "size": 2048}
+        await self.assertAllowed("PrepareFileUpload", {})
+        await self.assertAllowed("PrepareFileUpload", good)
+        cases = [
+            ("content type not allowed", {"contentType": "image/svg+xml"}),
+            ("content type not allowed", {"contentType": "image/png; charset=utf-8"}),
+            ("content type not allowed", {"contentType": None}),
+            ("upload size not allowed", {"size": 0}),
+            ("upload size not allowed", {"size": 10 * 1024 * 1024 + 1}),
+            ("upload size not allowed", {"size": True}),
+            ("filename not allowed", {"filename": "../shot.png"}),
+            ("filename not allowed", {"filename": "a" * 201}),
+            ("filename not allowed", {"filename": None}),
+            ("issue not allowed", {"issue": {"id": "uuid-1"}}),
+            ("issue not allowed", {"issue": None}),
+        ]
+        for reason, change in cases:
+            with self.subTest(change=change):
+                self.assertEqual(await self.decide("PrepareFileUpload", {**good, **change}), reason)
+
+    async def test_new_read_tools_allowed(self):
+        for tool, args in (
+            ("ListIssues", {"view": {"type": "All"}}),
+            ("QueryIssueActivity", {"issues": [{"id": "ROU-1"}], "include": ["comments"]}),
+            ("DescribeEntityTypes", {"types": ["Issue"]}),
+        ):
+            with self.subTest(tool=tool):
+                await self.assertAllowed(tool, args)
+
+    async def test_retrieve_covers_the_old_get_tools(self):
+        for kind in ("Issue", "Document", "Project", "ProjectMilestone", "Team", "User", "WorkflowState"):
+            with self.subTest(kind=kind):
+                await self.assertAllowed(
+                    "RetrieveEntities", {"entities": [{"type": kind, "id": "x"}], "selectByType": {kind: {"url": True}}}
+                )
+        await self.assertAllowed("RetrieveEntities", {})
+
+    async def test_retrieve_other_types_denied(self):
+        for kind in ("Notification", "IssueDraft", "AiPromptMemory", "Customer", "PullRequest", "issue", None, ["Issue"]):
+            with self.subTest(kind=kind):
+                await self.assertDenied(
+                    "not allowed",
+                    "RetrieveEntities",
+                    {"entities": [{"type": "Issue", "id": "ROU-1"}, {"type": kind, "id": "x"}]},
+                )
+
+    async def test_retrieve_bad_shapes_denied(self):
+        issue_ref = [{"type": "Issue", "id": "ROU-1"}]
+        for args in (
+            {"entities": None},
+            {"entities": []},
+            {"entities": {"type": "Issue", "id": "ROU-1"}},
+            {"entities": ["ROU-1"]},
+            {"selectByType": {"Issue": {"title": True}}},
+            {"entities": issue_ref, "selectByType": {"Notification": {"id": True}}},
+            {"entities": issue_ref, "selectByType": ["Issue"]},
+            {"entities": issue_ref, "selectByType": None},
+        ):
+            with self.subTest(args=args):
+                self.assertIsNotNone(await self.decide("RetrieveEntities", args))
+
+    async def test_unported_linear_tools_denied(self):
+        for tool in ("SearchEntities", "ListInboxNotifications", "CreateFile", "BulkUpdateIssue", "DeleteIssue", "listissues"):
+            for args in ({}, {"id": "x"}):
+                with self.subTest(tool=tool, args=args):
+                    self.assertEqual(await self.decide(tool, args), f"tool {tool} not allowed")
+
     async def test_attachment_tools_denied(self):
         for tool in ("prepare_attachment_upload", "create_attachment", "create_attachment_from_upload"):
             for args in ({}, {"issueId": "ROU-1", "filename": "shot.png", "contentType": "image/png", "size": 2048}):
@@ -677,7 +745,16 @@ class LinearAppGuardTest(unittest.IsolatedAsyncioTestCase):
         self.assertIs(result, inputs)
 
     async def test_listing_scan_shows_allowed_tools(self):
-        for tool in ("save_issue", "save_comment", "prepare_file_upload", "get_issue", "list_teams"):
+        for tool in (
+            "save_issue",
+            "save_comment",
+            "prepare_file_upload",
+            "get_issue",
+            "list_teams",
+            "PrepareFileUpload",
+            "RetrieveEntities",
+            "ListTeams",
+        ):
             with self.subTest(tool=tool):
                 await self.scan(self.make(), tool)
 

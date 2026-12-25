@@ -101,6 +101,17 @@ gateway:
             - list_cycles
             - get_document
             - list_documents
+            - PrepareFileUpload
+            - RetrieveEntities
+            - DescribeEntityTypes
+            - ListCycles
+            - ListDocuments
+            - ListIssueLabels
+            - ListIssues
+            - ListProjects
+            - ListTeams
+            - ListUsers
+            - QueryIssueActivity
           auth_type: oauth2
           client_id: os.environ/LINEAR_APP_CLIENT_ID
           client_secret: os.environ/LINEAR_APP_CLIENT_SECRET
@@ -134,6 +145,15 @@ gateway:
             - list_cycles
             - get_document
             - list_documents
+            - DescribeEntityTypes
+            - ListCycles
+            - ListDocuments
+            - ListIssueLabels
+            - ListIssues
+            - ListProjects
+            - ListTeams
+            - ListUsers
+            - QueryIssueActivity
           auth_type: bearer_token
           auth_value: os.environ/LINEAR_API_KEY
           description: Linear read-only MCP (owner key, no write tools listed)

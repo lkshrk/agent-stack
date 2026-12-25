@@ -1,6 +1,8 @@
 """Check the LiteLLM MCP server catalogue and skills seed list that h-cloud deploys."""
 
+import asyncio
 from http.server import BaseHTTPRequestHandler, HTTPServer
+import importlib.util
 import json
 import os
 from pathlib import Path
@@ -51,6 +53,23 @@ class McpServersTest(unittest.TestCase):
         servers = self.values["proxy_config"]["mcp_servers"]
         listed = {name: server["guardrails"] for name, server in servers.items() if "guardrails" in server}
         self.assertEqual(listed, {"linear_app": ["linear-app-guard"]})
+
+    def test_guard_shows_every_tool_the_linear_app_server_allows(self):
+        spec = importlib.util.spec_from_file_location("linear_app_guard", LITELLM / "linear_app_guard.py")
+        guard = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(guard)
+        for tool in self.values["proxy_config"]["mcp_servers"]["linear_app"]["allowed_tools"]:
+            with self.subTest(tool=tool):
+                self.assertIsNone(asyncio.run(guard.decide(tool, {}, None, None)))
+
+    def test_linear_read_lists_only_reads_that_need_no_guard(self):
+        servers = self.values["proxy_config"]["mcp_servers"]
+        unguarded = set(servers["linear_read"]["allowed_tools"])
+        extra = set(servers["linear_app"]["allowed_tools"]) - unguarded
+        self.assertLessEqual(unguarded, set(servers["linear_app"]["allowed_tools"]))
+        self.assertEqual(
+            extra, {"save_issue", "save_comment", "prepare_file_upload", "PrepareFileUpload", "RetrieveEntities"}
+        )
 
     def test_aliases_point_at_servers(self):
         servers = self.values["proxy_config"]["mcp_servers"]
