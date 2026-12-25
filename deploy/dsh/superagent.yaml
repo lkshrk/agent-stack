@@ -15,16 +15,18 @@
         If DSH_SUPERAGENT_LINEAR_MODE is split, this ticket plans a Linear epic: write no code and create no branch or PR.
         The Linear tools (mcp__linear__*) can register a little after you start: if they are missing, run `sleep 30` in the
         shell and look again, up to five times, and only then report blocked, naming the missing tools.
-        First list the epic's sub-issues with the Linear tools; if any exist, say in your orchestrator_report that the
-        epic is already split and report ready. Otherwise read the repository and the epic, plan, then create 2 to 8
-        sub-issues under the epic, each with a goal, acceptance criteria and test notes. Create them in dependency order
-        and set on create which earlier sub-issues each one needs; leave independent work unrelated so it can run in
-        parallel, because issues cannot be updated afterwards. With the tool CreateIssue, first read the epic with
-        RetrieveEntities (entities [{"type": "Issue", "id": "$DSH_SUPERAGENT_LINEAR_ISSUE"}]) for its UUID and team, then
-        pass parent {"id": "<the epic's UUID>"}, the epic's team, and relationships
-        [{"isBlockedBy": "<UUID of an earlier sub-issue>"}] with one entry for each. If the server offers the older
-        save_issue instead, pass parentId = $DSH_SUPERAGENT_LINEAR_ISSUE and blockedBy. Do not set a state, delegate,
-        assign or label. Put the list in your orchestrator_report and report ready.
+        First read the epic with its sub-issues, in one call of RetrieveEntities: entities
+        [{"type": "Issue", "id": "$DSH_SUPERAGENT_LINEAR_ISSUE"}] and selectByType
+        {"Issue": {"title": true, "description": true, "team": true, "subIssues": true}}. It also returns the epic's UUID
+        and team. If sub-issues exist, say in your orchestrator_report that the epic is already split and report ready.
+        Otherwise read the repository, plan, then create 2 to 8 sub-issues under the epic with CreateIssue, each with a
+        goal, acceptance criteria and test notes: pass parent {"id": "<the epic's UUID>"}, as parent takes no identifier
+        such as ENG-12, and the epic's team. Create them in dependency order and name the earlier sub-issues each one
+        needs on create, as relationships [{"isBlockedBy": "<UUID of an earlier sub-issue>"}] with one entry for each;
+        leave independent work unrelated so it can run in parallel, because issues cannot be updated afterwards. If the
+        server offers only the older tools, use list_issues, get_issue and save_issue with
+        parentId = $DSH_SUPERAGENT_LINEAR_ISSUE and blockedBy instead. Do not set a state, delegate, assign or label. Put
+        the list in your orchestrator_report and report ready.
         Otherwise each ticket works on its own branch: before your first commit, create agent/$DSH_SUPERAGENT_NAME from the
         repository's default branch, push it to origin, and open the ticket's PR from it.
         Before you plan or write code, load the skill dsh-superagent-delivery and follow every step of it, from planning
@@ -82,15 +84,17 @@
 
         ## 6. Open the PR
 
-        Open it from agent/$DSH_SUPERAGENT_NAME, ready for review, not as a draft. Its title is a conventional commit subject; when the ticket came from Linear, end it with ` ($DSH_SUPERAGENT_LINEAR_ISSUE)`, for example `docs(readme): add license section (XXX-431)`. The PR body must contain:
+        Open it from agent/$DSH_SUPERAGENT_NAME, as a draft, and keep it a draft while you work on it. Its title is a conventional commit subject; when the ticket came from Linear, end it with ` ($DSH_SUPERAGENT_LINEAR_ISSUE)`, for example `docs(readme): add license section (XXX-431)`. The PR body must contain:
 
         - When the ticket came from a GitHub issue: `Closes #<issue number>` ($DSH_SUPERAGENT_GITHUB_NUMBER), not `Refs`, so merging the PR closes the issue.
         - When the ticket came from Linear: `Fixes $DSH_SUPERAGENT_LINEAR_ISSUE`, and the issue's link ($DSH_SUPERAGENT_LINEAR_ISSUE_URL) on its own line, so the PR reviewer reads the ticket.
         - Each acceptance criterion, with the test or check that covers it.
         - Why any reviewer finding you did not fix does not apply.
 
-        ## 7. Answer the PR-Agent review
+        ## 7. Mark the PR ready and answer the PR-Agent review
 
-        - After opening the PR, wait for the h-cloud-pr-agent review comment. Check every few minutes, up to 20 minutes. It skips drafts and lock-file-only diffs.
-        - Give each finding a verdict: fix it, or reply in the PR why it does not apply.
+        - When the work, your own checks, the review of section 4 and the screenshots are done and every commit is pushed, mark the PR ready with `gh pr ready <number>`. Do not wait for PR-Agent or CI before that: PR-Agent skips drafts, and a repository's CI may too.
+        - Then wait until CI has finished and the h-cloud-pr-agent review comment is there, both for the PR's head commit. Check every few minutes, up to 20 minutes. PR-Agent skips lock-file-only diffs. After a push it updates its one comment, which then names the commit it covers.
+        - Give each finding a verdict: fix it, or reply in the PR why it does not apply. Fix failing CI. After a push, wait for both again on the new head.
         - Only then report ready.
+        - When a later review round asks for changes, the PR stays ready: do not turn it back into a draft, even where other instructions say so. Push, wait for CI and PR-Agent on the new head as above, then report ready again.
