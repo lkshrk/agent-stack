@@ -752,10 +752,15 @@ class RenamedWriteToolsTest(unittest.IsolatedAsyncioTestCase):
             [{"name": "bug"}, {"name": " Epic "}],
             [{"name": "Type › epic"}],
             [{"name": "type/epic"}],
+            [{"name": "Type → Epic"}],
+            [{"name": "Type - epic"}],
+            [{"name": "Type | epic"}],
+            [{"name": "type_epic"}],
         ):
             with self.subTest(labels=labels):
                 self.assertIn("label", await self.create(labels=labels) or "")
-        self.assertIsNone(await self.create(labels=[{"name": "Repo › h-cloud"}]))
+        self.assertEqual(await self.create(labels=["bug"]), 'labels must be a list of {"name": "..."} objects')
+        self.assertIsNone(await self.create(labels=[{"name": "Repo › h-cloud"}, {"name": "epicenter"}, {"name": "tepic"}]))
 
     async def test_relations(self):
         siblings = (issue(1), *(issue(n, 1, APP) for n in range(2, 15)))
@@ -887,7 +892,7 @@ class RenamedWriteToolsTest(unittest.IsolatedAsyncioTestCase):
             {"labels": [{"type": "add", "labels": [{"name": "bug"}]}]},
         ):
             with self.subTest(args=args):
-                self.assertIn("owner issue", await self.update(1, **args) or "")
+                self.assertEqual(await self.update(1, **args), f"owner issue: {next(iter(args))} not allowed")
 
     async def test_lookup_failure_denied(self):
         for tool, args in (

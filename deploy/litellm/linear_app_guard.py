@@ -100,7 +100,8 @@ PLAIN_ISSUE_KEYS = frozenset(
 CREATE_KEYS = PLAIN_ISSUE_KEYS | {"parent", "team", "labels", "relationships"}
 UPDATE_KEYS = PLAIN_ISSUE_KEYS | {"issue", "parent", "labels", "issueRelations"}
 RELATIONSHIPS = {"isBlocking": "blocks", "isBlockedBy": "blockedBy", "isRelatedTo": "relatedTo"}
-LABEL_GROUP_SEPARATORS = re.compile(r"[›>/:]")
+EPIC = re.compile(r"(?<![^\W_])epic(?![^\W_])")
+CALLER_KEYS = {"parentId": "parent", "addLabels": "labels"}
 
 
 UUID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
@@ -128,7 +129,7 @@ def _label_error(args: dict, keys: tuple[str, ...]) -> str | None:
         names, error = _label_names(key, args[key])
         if error:
             return error
-        if any("epic" in map(_norm, LABEL_GROUP_SEPARATORS.split(name)) for name in names):
+        if any(EPIC.search(name) for name in names):
             return "label epic not allowed"
     return None
 
@@ -393,7 +394,7 @@ def _id_of(key: str, value) -> str:
 
 def _names_of(labels) -> list[str]:
     if not isinstance(labels, list) or not all(isinstance(label, dict) and set(label) == {"name"} for label in labels):
-        raise _Denied("labels must be a list of label names")
+        raise _Denied('labels must be a list of {"name": "..."} objects')
     return [label["name"] for label in labels]
 
 
@@ -487,10 +488,13 @@ async def decide(tool: str, args: dict, lookup: Lookup, policy: Policy, timeout:
         except _Denied as denied:
             return str(denied)
     try:
-        return await asyncio.wait_for(_save_issue(args, lookup, policy), timeout)
+        error = await asyncio.wait_for(_save_issue(args, lookup, policy), timeout)
     except Exception:
         logger.warning("linear-app guard: lookup failed", exc_info=True)
         return "lookup failed"
+    if error and tool != "save_issue":
+        return " ".join(CALLER_KEYS.get(word, word) for word in error.split(" "))
+    return error
 
 
 try:
