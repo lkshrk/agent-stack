@@ -56,10 +56,10 @@ class McpServersTest(unittest.TestCase):
                 self.assertTrue(server["url"].startswith(("https://", "http://")))
                 self.assertIn(server["transport"], ("http", "sse"))
 
-    def test_only_the_linear_app_server_lists_its_guard(self):
+    def test_only_the_guarded_linear_servers_list_the_guard(self):
         servers = self.values["proxy_config"]["mcp_servers"]
         listed = {name: server["guardrails"] for name, server in servers.items() if "guardrails" in server}
-        self.assertEqual(listed, {"linear_app": ["linear-app-guard"]})
+        self.assertEqual(listed, {"linear_app": ["linear-app-guard"], "linear_read": ["linear-app-guard"]})
 
     def test_guard_shows_every_tool_the_linear_app_server_allows(self):
         guard = load_guard()
@@ -67,35 +67,13 @@ class McpServersTest(unittest.TestCase):
             with self.subTest(tool=tool):
                 self.assertIsNone(asyncio.run(guard.decide(tool, {}, None, None)))
 
-    def test_linear_read_lists_only_reads_that_need_no_guard(self):
-        servers = self.values["proxy_config"]["mcp_servers"]
-        unguarded = set(servers["linear_read"]["allowed_tools"])
-        extra = set(servers["linear_app"]["allowed_tools"]) - unguarded
+    def test_linear_read_offers_only_guarded_reads(self):
+        allowed = self.values["proxy_config"]["mcp_servers"]["linear_read"]["allowed_tools"]
+        self.assertEqual(allowed, ["DescribeEntityTypes", "ListIssues", "ListProjects", "RetrieveEntities"])
         guard = load_guard()
-        for tool in unguarded:
-            for args in (
-                {"personal": True},
-                {"view": {"type": "MyActivity"}},
-                {"select": {"memories": True}},
-                {"entities": [{"type": "Notification", "id": "x"}]},
-            ):
-                with self.subTest(tool=tool, args=args):
-                    self.assertIsNone(asyncio.run(guard.decide(tool, args, None, None)), "needs the guard linear_read lacks")
-        self.assertLessEqual(unguarded, set(servers["linear_app"]["allowed_tools"]))
-        self.assertEqual(
-            extra,
-            {
-                "save_issue",
-                "save_comment",
-                "prepare_file_upload",
-                "CreateIssue",
-                "UpdateIssue",
-                "PostComment",
-                "PrepareFileUpload",
-                "RetrieveEntities",
-            }
-            | guard.LIST_TOOLS,
-        )
+        for tool in allowed:
+            with self.subTest(tool=tool):
+                self.assertIsNone(guard.decide_owner_read(tool, {}))
 
     def test_aliases_point_at_servers(self):
         servers = self.values["proxy_config"]["mcp_servers"]

@@ -233,6 +233,43 @@ def _retrieve_error(args: dict) -> str | None:
     return next(filter(None, map(_selection_error, selections.values())), None)
 
 
+OWNER_READ_LISTS = frozenset({"ListIssues", "ListProjects"})
+DOCUMENT_FIELDS = frozenset({"documents", "parentDocument", "subDocuments"})
+
+
+def _document_field(selection: dict) -> str | None:
+    for field, value in selection.items():
+        if field in DOCUMENT_FIELDS:
+            return field
+        nested = _document_field(value.get("select", {})) if isinstance(value, dict) else None
+        if nested:
+            return nested
+    return None
+
+
+def decide_owner_read(tool: str, args: dict) -> str | None:
+    if tool == "DescribeEntityTypes" or (tool == "RetrieveEntities" and not args):
+        return None
+    if tool in OWNER_READ_LISTS:
+        error = _list_error(args)
+        selections = [args.get("select", {})]
+    elif tool == "RetrieveEntities":
+        error = _retrieve_error(args)
+        selections = args.get("selectByType", {})
+        if not error:
+            if "Document" in selections or any(entity["type"] == "Document" for entity in args["entities"]):
+                return "entity type Document not allowed"
+            if not all(ENTITY_ID.fullmatch(entity["id"]) for entity in args["entities"]):
+                return "entity id not allowed: pass the plain id, such as ABC-123, not a link"
+            selections = selections.values()
+    else:
+        return f"tool {tool} not allowed"
+    if error:
+        return error
+    field = next(filter(None, map(_document_field, selections)), None)
+    return f"field {field} not allowed" if field else None
+
+
 class _Denied(Exception):
     pass
 
@@ -536,6 +573,7 @@ ISSUE_QUERY = (
     "children(first:50){ nodes{ id } } } }"
 )
 SERVER_NAME = "linear_app"
+OWNER_READ_SERVER = "linear_read"
 
 
 class GraphQLLookup:
@@ -585,6 +623,12 @@ if CustomGuardrail is not None:
             server = request_data.get("mcp_server_name")
             if not server:
                 raise HTTPException(status_code=403, detail="linear-app guard: server unknown")
+            tool, arguments = request_data.get("mcp_tool_name") or "", request_data.get("mcp_arguments") or {}
+            if server == OWNER_READ_SERVER:
+                reason = decide_owner_read(tool, arguments)
+                if reason:
+                    raise HTTPException(status_code=403, detail=f"linear-app guard: {reason}")
+                return inputs
             if server != SERVER_NAME:
                 return inputs
             try:
@@ -592,7 +636,7 @@ if CustomGuardrail is not None:
             except Exception:
                 logger.warning("linear-app guard: not configured", exc_info=True)
                 raise HTTPException(status_code=403, detail="linear-app guard: not configured")
-            reason = await decide(request_data.get("mcp_tool_name") or "", request_data.get("mcp_arguments") or {}, lookup, policy)
+            reason = await decide(tool, arguments, lookup, policy)
             if reason:
                 raise HTTPException(status_code=403, detail=f"linear-app guard: {reason}")
             return inputs

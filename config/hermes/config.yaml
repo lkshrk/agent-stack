@@ -80,14 +80,10 @@ mcp_servers:
       x-litellm-api-key: ${LITELLM_API_KEY}
     tools:
       include:
-        - linear_read-list_issues
-        - linear_read-get_issue
-        - linear_read-list_comments
-        - linear_read-list_projects
-        - linear_read-get_project
-        - linear_read-list_teams
-        - linear_read-list_issue_labels
-        - linear_read-list_issue_statuses
+        - linear_read-DescribeEntityTypes
+        - linear_read-ListIssues
+        - linear_read-ListProjects
+        - linear_read-RetrieveEntities
   context7:
     url: http://litellm-proxy.ai.svc.cluster.local:4000/mcp/context7
     headers:
