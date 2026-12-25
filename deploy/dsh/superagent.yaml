@@ -96,5 +96,6 @@
         - When the work, your own checks, the review of section 4 and the screenshots are done and every commit is pushed, mark the PR ready with `gh pr ready <number>`. Do not wait for PR-Agent or CI before that: PR-Agent skips drafts, and a repository's CI may too.
         - Then wait until CI has finished and the h-cloud-pr-agent review comment is there, both for the PR's head commit. Check every few minutes, up to 20 minutes. PR-Agent skips lock-file-only diffs. After a push it updates its one comment, which then names the commit it covers.
         - Give each finding a verdict: fix it, or reply in the PR why it does not apply. Fix failing CI. After a push, wait for both again on the new head.
-        - Only then report ready.
+        - Only then report ready. A repository without CI, or a lock-file-only diff without a PR-Agent review, needs no wait for that part.
+        - When the 20 minutes run out: while CI still runs, keep waiting for it. If only the PR-Agent review of the head commit is missing, report ready and say so in the report. Never report ready while CI runs or fails.
         - When a later review round asks for changes, the PR stays ready: do not turn it back into a draft, even where other instructions say so. Push, wait for CI and PR-Agent on the new head as above, then report ready again.
