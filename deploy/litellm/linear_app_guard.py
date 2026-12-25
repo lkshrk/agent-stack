@@ -471,6 +471,8 @@ def _comment_error(args: dict) -> str | None:
         or not isinstance(target["id"], str)
     ):
         return "comment target must be an issue"
+    if not UUID.fullmatch(target["id"]):
+        return "comment target needs the UUID of the issue"
     return None
 
 

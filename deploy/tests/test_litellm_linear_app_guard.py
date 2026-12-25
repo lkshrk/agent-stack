@@ -14,6 +14,8 @@ OWNER = "u-owner"
 APP = "u-app"
 POLICY = guard.Policy(owner_id=OWNER, app_user_id=APP)
 
+ISSUE_UUID = "01234567-89ab-cdef-0123-456789abcdef"
+
 
 def issue(n, parent=None, creator=OWNER, children=0):
     return guard.Issue(
@@ -932,23 +934,32 @@ class RenamedWriteToolsTest(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(await self.decide(tool, args, error=RuntimeError("boom")), "lookup failed")
 
     async def test_comment_only_on_an_issue(self):
-        self.assertIsNone(await self.decide("PostComment", {"body": "x", "target": {"type": "Issue", "id": "uuid-1"}}))
+        self.assertIsNone(await self.decide("PostComment", {"body": "x", "target": {"type": "Issue", "id": ISSUE_UUID}}))
         for kind in ("PullRequest", "PullRequestComment", "Comment", "Document", "Project", "Initiative", "issue", None):
             with self.subTest(kind=kind):
                 self.assertEqual(
-                    await self.decide("PostComment", {"body": "x", "target": {"type": kind, "id": "uuid-1"}}),
+                    await self.decide("PostComment", {"body": "x", "target": {"type": kind, "id": ISSUE_UUID}}),
                     "comment target must be an issue",
                 )
-        for target in (None, "uuid-1", {}, ref(1), {"type": "Issue"}, {"type": "Issue", "id": None}, {"type": "Issue", "id": "uuid-1", "reviewFindingId": "x"}):
+        for target in (None, "uuid-1", {}, ref(1), {"type": "Issue"}, {"type": "Issue", "id": None}, {"type": "Issue", "id": ISSUE_UUID, "reviewFindingId": "x"}):
             with self.subTest(target=target):
                 self.assertEqual(
                     await self.decide("PostComment", {"body": "x", "target": target}), "comment target must be an issue"
                 )
         self.assertEqual(await self.decide("PostComment", {"body": "x"}), "comment target must be an issue")
         self.assertEqual(
-            await self.decide("PostComment", {"body": "x", "target": {"type": "Issue", "id": "x"}, "addToReview": False}),
+            await self.decide("PostComment", {"body": "x", "target": {"type": "Issue", "id": ISSUE_UUID}, "addToReview": False}),
             "addToReview not allowed",
         )
+
+    async def test_comment_target_is_a_uuid(self):
+        project = "https://linear.app/acme/project/plan-0123456789ab"
+        for ref in ("ROU-1", "", project, f"https://linear.app/acme/issue/{ISSUE_UUID}", ISSUE_UUID + "\n"):
+            with self.subTest(ref=ref):
+                self.assertEqual(
+                    await self.decide("PostComment", {"body": "x", "target": {"type": "Issue", "id": ref}}),
+                    "comment target needs the UUID of the issue",
+                )
 
 
 try:
