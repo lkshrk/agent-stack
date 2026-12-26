@@ -32,29 +32,7 @@ class Lookup(Protocol):
     async def issue(self, ref: str) -> Issue | None: ...
 
 
-READ_TOOLS = frozenset(
-    {
-        "get_issue",
-        "list_issues",
-        "list_comments",
-        "get_project",
-        "list_projects",
-        "list_teams",
-        "get_team",
-        "list_issue_labels",
-        "list_issue_statuses",
-        "get_issue_status",
-        "list_users",
-        "get_user",
-        "list_milestones",
-        "get_milestone",
-        "list_cycles",
-        "get_document",
-        "list_documents",
-        "DescribeEntityTypes",
-        "QueryIssueActivity",
-    }
-)
+READ_TOOLS = frozenset({"DescribeEntityTypes", "QueryIssueActivity"})
 LIST_TOOLS = frozenset(
     {"ListCycles", "ListDocuments", "ListIssueLabels", "ListIssues", "ListProjects", "ListTeams", "ListUsers"}
 )
@@ -433,7 +411,7 @@ async def _update(args: dict, lookup: Lookup, policy: Policy) -> str | None:
     return await _relations_error(refs, root, lookup, policy)
 
 
-async def _save_issue(args: dict, lookup: Lookup, policy: Policy) -> str | None:
+async def _check_issue(args: dict, lookup: Lookup, policy: Policy) -> str | None:
     for key in ASSIGN_KEYS:
         if key in args:
             return f"{key} not allowed"
@@ -444,6 +422,14 @@ async def _save_issue(args: dict, lookup: Lookup, policy: Policy) -> str | None:
         return await (_update if "id" in args else _create)(args, memo, policy)
     finally:
         memo.close()
+
+
+async def _issue_error(args: dict, lookup: Lookup, policy: Policy, timeout: float = LOOKUP_TIMEOUT) -> str | None:
+    try:
+        return await asyncio.wait_for(_check_issue(args, lookup, policy), timeout)
+    except Exception:
+        logger.warning("linear-app guard: lookup failed", exc_info=True)
+        return "lookup failed"
 
 
 def _id_of(key: str, value) -> str:
@@ -485,7 +471,7 @@ def _relations_of(key: str, value) -> dict[str, list[str]]:
     return relations
 
 
-def _as_save_issue(tool: str, args: dict) -> dict:
+def _issue_args(tool: str, args: dict) -> dict:
     creating = tool == "CreateIssue"
     error = _unknown_key(args, CREATE_KEYS if creating else UPDATE_KEYS)
     if error:
@@ -527,10 +513,8 @@ def _comment_error(args: dict) -> str | None:
 
 
 async def decide(tool: str, args: dict, lookup: Lookup, policy: Policy, timeout: float = LOOKUP_TIMEOUT) -> str | None:
-    if tool in READ_TOOLS or tool == "save_comment":
+    if tool in READ_TOOLS:
         return None
-    if tool == "prepare_file_upload":
-        return _upload_error(args) if args else None
     if tool == "PrepareFileUpload":
         return _unknown_key(args, UPLOAD_KEYS) or _upload_error(args) if args else None
     if tool in LIST_TOOLS:
@@ -539,24 +523,16 @@ async def decide(tool: str, args: dict, lookup: Lookup, policy: Policy, timeout:
         return _retrieve_error(args) if args else None
     if tool == "PostComment":
         return _comment_error(args) if args else None
-    if tool not in ("save_issue", "CreateIssue", "UpdateIssue"):
+    if tool not in ("CreateIssue", "UpdateIssue"):
         return f"tool {tool} not allowed"
     # LiteLLM's tools/list scan sends no arguments; Linear rejects an argumentless write.
     if not args:
         return None
-    if tool != "save_issue":
-        try:
-            args = _as_save_issue(tool, args)
-        except _Denied as denied:
-            return str(denied)
     try:
-        error = await asyncio.wait_for(_save_issue(args, lookup, policy), timeout)
-    except Exception:
-        logger.warning("linear-app guard: lookup failed", exc_info=True)
-        return "lookup failed"
-    if error and tool != "save_issue":
-        return " ".join(CALLER_KEYS.get(word, word) for word in error.split(" "))
-    return error
+        error = await _issue_error(_issue_args(tool, args), lookup, policy, timeout)
+    except _Denied as denied:
+        return str(denied)
+    return " ".join(CALLER_KEYS.get(word, word) for word in error.split(" ")) if error else None
 
 
 try:
