@@ -16,6 +16,9 @@ APP = "u-app"
 POLICY = guard.Policy(owner_id=OWNER, app_user_id=APP)
 
 ISSUE_UUID = "01234567-89ab-cdef-0123-456789abcdef"
+FORMER_TOOLS = """save_issue save_comment prepare_file_upload get_issue list_issues list_comments get_project
+    list_projects list_teams get_team list_issue_labels list_issue_statuses get_issue_status list_users get_user
+    list_milestones get_milestone list_cycles get_document list_documents""".split()
 
 
 def issue(n, parent=None, creator=OWNER, children=0):
@@ -57,17 +60,14 @@ class GuardTest(unittest.IsolatedAsyncioTestCase):
     async def assertAllowed(self, tool, args, *issues, **kwargs):
         self.assertIsNone(await self.decide(tool, args, *issues, **kwargs))
 
-    async def test_read_tool_allowed(self):
-        await self.assertAllowed("get_issue", {"id": "ROU-1"})
-
-    async def test_comment_allowed(self):
-        await self.assertAllowed("save_comment", {"issueId": "ROU-1", "body": "x"})
-
     async def test_unknown_write_tool_denied(self):
         await self.assertDenied("tool", "delete_comment", {"id": "c"})
 
-    async def test_save_issue_listing_scan_allowed(self):
-        await self.assertAllowed("save_issue", {})
+    async def test_former_tool_names_denied(self):
+        for tool in FORMER_TOOLS:
+            for args in ({}, {"id": "ROU-1"}, {"title": "t", "parentId": "ROU-1"}):
+                with self.subTest(tool=tool, args=args):
+                    self.assertEqual(await self.decide(tool, args, issue(1)), f"tool {tool} not allowed")
 
     async def test_unknown_write_tool_denied_on_listing_scan(self):
         await self.assertDenied("tool", "delete_comment", {})
@@ -76,35 +76,35 @@ class GuardTest(unittest.IsolatedAsyncioTestCase):
         for content_type in ("image/png", "image/jpeg", "image/webp"):
             with self.subTest(content_type=content_type):
                 await self.assertAllowed(
-                    "prepare_file_upload", {"filename": content_type.replace("image/", "shot."), "contentType": content_type, "size": 2048}
+                    "PrepareFileUpload", {"filename": content_type.replace("image/", "shot."), "contentType": content_type, "size": 2048}
                 )
 
     async def test_upload_size_bounds_allowed(self):
         for size in (1, 10 * 1024 * 1024):
             with self.subTest(size=size):
                 await self.assertAllowed(
-                    "prepare_file_upload", {"filename": "shot.png", "contentType": "image/png", "size": size}
+                    "PrepareFileUpload", {"filename": "shot.png", "contentType": "image/png", "size": size}
                 )
 
     async def test_upload_listing_scan_allowed(self):
-        await self.assertAllowed("prepare_file_upload", {})
+        await self.assertAllowed("PrepareFileUpload", {})
 
     async def test_upload_wrong_content_type_denied(self):
         for content_type in ("image/svg+xml", "text/html", "application/pdf", "IMAGE/PNG", "", None, ["image/png"]):
             with self.subTest(content_type=content_type):
                 reason = await self.decide(
-                    "prepare_file_upload", {"filename": "shot.png", "contentType": content_type, "size": 2048}
+                    "PrepareFileUpload", {"filename": "shot.png", "contentType": content_type, "size": 2048}
                 )
                 self.assertEqual(reason, "content type not allowed")
 
     async def test_upload_missing_content_type_denied(self):
-        await self.assertDenied("content type", "prepare_file_upload", {"filename": "shot.png", "size": 2048})
+        await self.assertDenied("content type", "PrepareFileUpload", {"filename": "shot.png", "size": 2048})
 
     async def test_upload_bad_size_denied(self):
         for size in (0, -1, 10 * 1024 * 1024 + 1, 2048.0, "2048", True, None):
             with self.subTest(size=size):
                 reason = await self.decide(
-                    "prepare_file_upload", {"filename": "shot.png", "contentType": "image/png", "size": size}
+                    "PrepareFileUpload", {"filename": "shot.png", "contentType": "image/png", "size": size}
                 )
                 self.assertEqual(reason, "upload size not allowed")
 
@@ -112,7 +112,7 @@ class GuardTest(unittest.IsolatedAsyncioTestCase):
         for name in ("", "   ", "a" * 201, "../shot.png", "dir/shot.png", "dir\\shot.png", "shot\0.png", None, 7):
             with self.subTest(name=name):
                 reason = await self.decide(
-                    "prepare_file_upload", {"filename": name, "contentType": "image/png", "size": 2048}
+                    "PrepareFileUpload", {"filename": name, "contentType": "image/png", "size": 2048}
                 )
                 self.assertEqual(reason, "filename not allowed")
 
@@ -133,18 +133,19 @@ class GuardTest(unittest.IsolatedAsyncioTestCase):
             ("sh\x7fot.png", "image/png", False),
             ("shot\u202egnp.png", "image/png", False),
         ]
-        for tool in ("prepare_file_upload", "PrepareFileUpload"):
-            for name, content_type, allowed in cases:
-                with self.subTest(tool=tool, name=name, content_type=content_type):
-                    reason = await self.decide(tool, {"filename": name, "contentType": content_type, "size": 1})
-                    self.assertEqual(reason, None if allowed else "filename not allowed")
+        for name, content_type, allowed in cases:
+            with self.subTest(name=name, content_type=content_type):
+                reason = await self.decide(
+                    "PrepareFileUpload", {"filename": name, "contentType": content_type, "size": 1}
+                )
+                self.assertEqual(reason, None if allowed else "filename not allowed")
 
     async def test_upload_filename_at_limit_allowed(self):
         await self.assertAllowed(
-            "prepare_file_upload", {"filename": "a" * 196 + ".png", "contentType": "image/png", "size": 2048}
+            "PrepareFileUpload", {"filename": "a" * 196 + ".png", "contentType": "image/png", "size": 2048}
         )
 
-    async def test_new_upload_name_follows_the_same_rules(self):
+    async def test_upload_rules(self):
         good = {"filename": "shot.png", "contentType": "image/png", "size": 2048}
         await self.assertAllowed("PrepareFileUpload", {})
         await self.assertAllowed("PrepareFileUpload", good)
@@ -165,7 +166,7 @@ class GuardTest(unittest.IsolatedAsyncioTestCase):
             with self.subTest(change=change):
                 self.assertEqual(await self.decide("PrepareFileUpload", {**good, **change}), reason)
 
-    async def test_new_read_tools_allowed(self):
+    async def test_read_tools_allowed(self):
         for tool, args in (
             ("ListIssues", {"view": {"type": "All"}}),
             ("QueryIssueActivity", {"issues": [{"id": "ROU-1"}], "include": ["comments"]}),
@@ -174,7 +175,7 @@ class GuardTest(unittest.IsolatedAsyncioTestCase):
             with self.subTest(tool=tool):
                 await self.assertAllowed(tool, args)
 
-    async def test_retrieve_covers_the_old_get_tools(self):
+    async def test_retrieve_types_allowed(self):
         for kind in ("Issue", "Document", "Project", "ProjectMilestone", "Team", "User", "WorkflowState"):
             with self.subTest(kind=kind):
                 await self.assertAllowed(
@@ -343,35 +344,47 @@ class GuardTest(unittest.IsolatedAsyncioTestCase):
                 with self.subTest(tool=tool, args=args):
                     self.assertEqual(await self.decide(tool, args), f"tool {tool} not allowed")
 
+
+class IssueRulesTest(unittest.IsolatedAsyncioTestCase):
+    async def check(self, args, *issues, **kwargs):
+        return await guard._issue_error(args, FakeLookup(*issues, **kwargs), POLICY)
+
+    async def assertDenied(self, word, args, *issues, **kwargs):
+        reason = await self.check(args, *issues, **kwargs)
+        self.assertIsNotNone(reason)
+        self.assertIn(word, reason)
+
+    async def assertAllowed(self, args, *issues, **kwargs):
+        self.assertIsNone(await self.check(args, *issues, **kwargs))
+
     async def test_create_without_parent_denied(self):
         for args in ({"title": "t"}, {"title": "t", "parentId": None}, {"title": "t", "parentId": ""}):
             with self.subTest(args=args):
-                await self.assertDenied("parent", "save_issue", args)
+                await self.assertDenied("parent", args)
 
     async def test_create_with_template_denied(self):
-        await self.assertDenied("template", "save_issue", {"title": "t", "parentId": "ROU-1", "template": "x"}, issue(1))
+        await self.assertDenied("template", {"title": "t", "parentId": "ROU-1", "template": "x"}, issue(1))
 
     async def test_create_under_owner_root_allowed(self):
-        await self.assertAllowed("save_issue", {"title": "t", "parentId": "ROU-1"}, issue(1))
+        await self.assertAllowed({"title": "t", "parentId": "ROU-1"}, issue(1))
 
     async def test_create_by_uuid_allowed(self):
-        await self.assertAllowed("save_issue", {"title": "t", "parentId": "uuid-1"}, issue(1))
+        await self.assertAllowed({"title": "t", "parentId": "uuid-1"}, issue(1))
 
     async def test_create_under_app_created_root_denied(self):
-        await self.assertDenied("owner", "save_issue", {"title": "t", "parentId": "ROU-1"}, issue(1, creator=APP))
+        await self.assertDenied("owner", {"title": "t", "parentId": "ROU-1"}, issue(1, creator=APP))
 
     async def test_create_under_unknown_parent_denied(self):
-        await self.assertDenied("parent", "save_issue", {"title": "t", "parentId": "ROU-9"})
+        await self.assertDenied("parent", {"title": "t", "parentId": "ROU-9"})
 
     async def test_create_one_level_deep_allowed(self):
         await self.assertAllowed(
-            "save_issue", {"title": "t", "parentId": "ROU-2"}, issue(1), issue(2, parent=1, creator=APP)
+            {"title": "t", "parentId": "ROU-2"}, issue(1), issue(2, parent=1, creator=APP)
         )
 
     async def test_create_too_deep_denied(self):
         await self.assertDenied(
             "depth",
-            "save_issue",
             {"title": "t", "parentId": "ROU-3"},
             issue(1),
             issue(2, parent=1, creator=APP),
@@ -379,15 +392,14 @@ class GuardTest(unittest.IsolatedAsyncioTestCase):
         )
 
     async def test_create_parent_full_denied(self):
-        await self.assertDenied("children", "save_issue", {"title": "t", "parentId": "ROU-1"}, issue(1, children=8))
+        await self.assertDenied("children", {"title": "t", "parentId": "ROU-1"}, issue(1, children=8))
 
     async def test_create_parent_with_room_allowed(self):
-        await self.assertAllowed("save_issue", {"title": "t", "parentId": "ROU-1"}, issue(1, children=7))
+        await self.assertAllowed({"title": "t", "parentId": "ROU-1"}, issue(1, children=7))
 
     async def test_parent_cycle_denied(self):
         await self.assertDenied(
             "chain",
-            "save_issue",
             {"title": "t", "parentId": "ROU-1"},
             issue(1, parent=2),
             issue(2, parent=1),
@@ -395,34 +407,33 @@ class GuardTest(unittest.IsolatedAsyncioTestCase):
 
     async def test_walk_cap_denied(self):
         chain = [issue(n, parent=n + 1) for n in range(1, 11)] + [issue(11)]
-        await self.assertDenied("chain", "save_issue", {"title": "t", "parentId": "ROU-1"}, *chain)
+        await self.assertDenied("chain", {"title": "t", "parentId": "ROU-1"}, *chain)
 
     async def test_broken_chain_denied(self):
-        await self.assertDenied("chain", "save_issue", {"title": "t", "parentId": "ROU-2"}, issue(2, parent=1))
+        await self.assertDenied("chain", {"title": "t", "parentId": "ROU-2"}, issue(2, parent=1))
 
     async def test_update_state_denied(self):
-        await self.assertDenied("state", "save_issue", {"id": "ROU-2", "state": "Done"}, issue(1), issue(2, 1, APP))
+        await self.assertDenied("state", {"id": "ROU-2", "state": "Done"}, issue(1), issue(2, 1, APP))
 
     async def test_update_labels_replace_denied(self):
-        await self.assertDenied("labels", "save_issue", {"id": "ROU-2", "labels": ["x"]}, issue(1), issue(2, 1, APP))
+        await self.assertDenied("labels", {"id": "ROU-2", "labels": ["x"]}, issue(1), issue(2, 1, APP))
 
     async def test_update_detach_denied(self):
         for value in (None, ""):
             with self.subTest(value=value):
                 await self.assertDenied(
-                    "parent", "save_issue", {"id": "ROU-2", "parentId": value}, issue(1), issue(2, 1, APP)
+                    "parent", {"id": "ROU-2", "parentId": value}, issue(1), issue(2, 1, APP)
                 )
 
     async def test_update_same_parent_by_identifier_allowed(self):
-        await self.assertAllowed("save_issue", {"id": "ROU-2", "parentId": "ROU-1"}, issue(1), issue(2, 1, APP))
+        await self.assertAllowed({"id": "ROU-2", "parentId": "ROU-1"}, issue(1), issue(2, 1, APP))
 
     async def test_update_same_parent_by_uuid_allowed(self):
-        await self.assertAllowed("save_issue", {"id": "ROU-2", "parentId": "uuid-1"}, issue(1), issue(2, 1, APP))
+        await self.assertAllowed({"id": "ROU-2", "parentId": "uuid-1"}, issue(1), issue(2, 1, APP))
 
     async def test_update_new_parent_runs_create_checks(self):
         await self.assertDenied(
             "owner",
-            "save_issue",
             {"id": "ROU-2", "parentId": "ROU-3"},
             issue(1),
             issue(2, 1, APP),
@@ -432,7 +443,6 @@ class GuardTest(unittest.IsolatedAsyncioTestCase):
     async def test_update_new_parent_under_self_denied(self):
         await self.assertDenied(
             "chain",
-            "save_issue",
             {"id": "ROU-2", "parentId": "ROU-3"},
             issue(1),
             issue(2, 1, APP),
@@ -443,16 +453,15 @@ class GuardTest(unittest.IsolatedAsyncioTestCase):
         for name in ("bug", " Bug ", "epic"):
             with self.subTest(name=name):
                 await self.assertDenied(
-                    "label removal", "save_issue", {"id": "ROU-2", "removeLabels": [name]}, issue(1), issue(2, 1, APP)
+                    "label removal", {"id": "ROU-2", "removeLabels": [name]}, issue(1), issue(2, 1, APP)
                 )
 
     async def test_update_remove_labels_on_owner_issue_denied(self):
-        await self.assertDenied("owner issue", "save_issue", {"id": "ROU-1", "removeLabels": ["bug"]}, issue(1))
+        await self.assertDenied("owner issue", {"id": "ROU-1", "removeLabels": ["bug"]}, issue(1))
 
     async def test_update_add_label_uuid_denied(self):
         await self.assertDenied(
             "label",
-            "save_issue",
             {"id": "ROU-2", "addLabels": ["123E4567-e89b-12d3-a456-426614174000"]},
             issue(1),
             issue(2, 1, APP),
@@ -460,16 +469,15 @@ class GuardTest(unittest.IsolatedAsyncioTestCase):
 
     async def test_update_add_labels_string_denied(self):
         await self.assertDenied(
-            "addLabels", "save_issue", {"id": "ROU-2", "addLabels": "bug,feature"}, issue(1), issue(2, 1, APP)
+            "addLabels", {"id": "ROU-2", "addLabels": "bug,feature"}, issue(1), issue(2, 1, APP)
         )
 
     async def test_update_add_plain_labels_allowed(self):
-        await self.assertAllowed("save_issue", {"id": "ROU-2", "addLabels": ["bug"]}, issue(1), issue(2, 1, APP))
+        await self.assertAllowed({"id": "ROU-2", "addLabels": ["bug"]}, issue(1), issue(2, 1, APP))
 
     async def test_update_reparent_with_children_denied(self):
         await self.assertDenied(
             "children",
-            "save_issue",
             {"id": "ROU-2", "parentId": "ROU-3"},
             issue(1),
             issue(2, 1, APP, children=1),
@@ -478,7 +486,7 @@ class GuardTest(unittest.IsolatedAsyncioTestCase):
 
     async def test_update_self_parent_denied(self):
         await self.assertDenied(
-            "chain", "save_issue", {"id": "ROU-2", "parentId": "ROU-2"}, issue(1), issue(2, 1, APP)
+            "chain", {"id": "ROU-2", "parentId": "ROU-2"}, issue(1), issue(2, 1, APP)
         )
 
     async def test_bad_argument_shapes_denied(self):
@@ -491,7 +499,7 @@ class GuardTest(unittest.IsolatedAsyncioTestCase):
         ]
         for args in cases:
             with self.subTest(args=args):
-                self.assertIsNotNone(await self.decide("save_issue", args, issue(1), issue(2, 1, APP)))
+                self.assertIsNotNone(await self.check(args, issue(1), issue(2, 1, APP)))
 
     def test_policy_rejects_bad_identities(self):
         for owner, app in (("", "a"), ("o", ""), ("x", "x")):
@@ -500,12 +508,11 @@ class GuardTest(unittest.IsolatedAsyncioTestCase):
                     guard.Policy(owner_id=owner, app_user_id=app)
 
     async def test_create_plain_labels_allowed(self):
-        await self.assertAllowed("save_issue", {"title": "t", "parentId": "ROU-1", "labels": ["bug"]}, issue(1))
+        await self.assertAllowed({"title": "t", "parentId": "ROU-1", "labels": ["bug"]}, issue(1))
 
     async def test_create_label_uuid_denied(self):
         await self.assertDenied(
             "label ids",
-            "save_issue",
             {"title": "t", "parentId": "ROU-1", "labels": ["86F579DD-3529-498B-B531-56ECE905D2CC"]},
             issue(1),
         )
@@ -513,24 +520,23 @@ class GuardTest(unittest.IsolatedAsyncioTestCase):
     async def test_create_malformed_labels_denied(self):
         for value in ("bug", [1], None, {"a": "b"}):
             await self.assertDenied(
-                "labels", "save_issue", {"title": "t", "parentId": "ROU-1", "labels": value}, issue(1)
+                "labels", {"title": "t", "parentId": "ROU-1", "labels": value}, issue(1)
             )
 
     async def test_create_state_and_duplicate_of_denied(self):
         for key in ("state", "duplicateOf"):
-            await self.assertDenied(key, "save_issue", {"title": "t", "parentId": "ROU-1", key: "x"}, issue(1))
+            await self.assertDenied(key, {"title": "t", "parentId": "ROU-1", key: "x"}, issue(1))
 
     async def test_update_owner_issue_description_denied(self):
-        await self.assertDenied("owner issue", "save_issue", {"id": "ROU-1", "description": "x"}, issue(1))
+        await self.assertDenied("owner issue", {"id": "ROU-1", "description": "x"}, issue(1))
 
     async def test_update_owner_issue_labels_denied(self):
         for labels in (["bug"], ["epic"]):
             with self.subTest(labels=labels):
-                await self.assertDenied("owner issue", "save_issue", {"id": "ROU-1", "addLabels": labels}, issue(1))
+                await self.assertDenied("owner issue", {"id": "ROU-1", "addLabels": labels}, issue(1))
 
     async def test_update_owner_issue_links_allowed(self):
         await self.assertAllowed(
-            "save_issue",
             {"id": "ROU-1", "links": [{"url": "u"}], "blockedBy": ["ROU-2"]},
             issue(1),
             issue(2, 1, APP),
@@ -547,13 +553,12 @@ class GuardTest(unittest.IsolatedAsyncioTestCase):
                 for value in ("u-someone", None, "", "me"):
                     with self.subTest(case=name, key=key, value=value):
                         await self.assertDenied(
-                            f"{key} not allowed", "save_issue", {**base, key: value}, issue(1), issue(2, 1, APP)
+                            f"{key} not allowed", {**base, key: value}, issue(1), issue(2, 1, APP)
                         )
 
     async def test_assignment_keys_denied_without_lookups(self):
         await self.assertDenied(
             "delegate not allowed",
-            "save_issue",
             {"id": "ROU-2", "delegate": None},
             issue(1),
             issue(2, 1, APP),
@@ -565,19 +570,18 @@ class GuardTest(unittest.IsolatedAsyncioTestCase):
             for name in ("epic", "EPIC", " Epic "):
                 with self.subTest(key=key, name=name):
                     await self.assertDenied(
-                        "not allowed", "save_issue", {"title": "t", "parentId": "ROU-1", key: ["bug", name]}, issue(1)
+                        "not allowed", {"title": "t", "parentId": "ROU-1", key: ["bug", name]}, issue(1)
                     )
 
     async def test_update_app_issue_reserved_labels_denied(self):
         for name in ("epic", "EPIC", " Epic "):
             with self.subTest(name=name):
                 await self.assertDenied(
-                    "not allowed", "save_issue", {"id": "ROU-2", "addLabels": [name]}, issue(1), issue(2, 1, APP)
+                    "not allowed", {"id": "ROU-2", "addLabels": [name]}, issue(1), issue(2, 1, APP)
                 )
 
     async def test_create_blocked_by_sibling_allowed(self):
         await self.assertAllowed(
-            "save_issue",
             {"title": "t", "parentId": "ROU-1", "blockedBy": ["ROU-2", "uuid-3"], "relatedTo": ["ROU-1"]},
             issue(1),
             issue(2, 1, APP),
@@ -586,7 +590,6 @@ class GuardTest(unittest.IsolatedAsyncioTestCase):
 
     async def test_create_relation_under_nested_parent_allowed(self):
         await self.assertAllowed(
-            "save_issue",
             {"title": "t", "parentId": "ROU-2", "blocks": ["ROU-3"]},
             issue(1),
             issue(2, 1, APP),
@@ -595,14 +598,14 @@ class GuardTest(unittest.IsolatedAsyncioTestCase):
 
     async def test_update_app_child_blocks_sibling_allowed(self):
         await self.assertAllowed(
-            "save_issue", {"id": "ROU-2", "blocks": ["ROU-3"]}, issue(1), issue(2, 1, APP), issue(3, 1, APP)
+            {"id": "ROU-2", "blocks": ["ROU-3"]}, issue(1), issue(2, 1, APP), issue(3, 1, APP)
         )
 
     async def test_update_app_child_remove_relations_within_root_allowed(self):
         for key in ("removeBlocks", "removeBlockedBy", "removeRelatedTo"):
             with self.subTest(key=key):
                 await self.assertAllowed(
-                    "save_issue", {"id": "ROU-2", key: ["ROU-3"]}, issue(1), issue(2, 1, APP), issue(3, 1, APP)
+                    {"id": "ROU-2", key: ["ROU-3"]}, issue(1), issue(2, 1, APP), issue(3, 1, APP)
                 )
 
     async def test_relation_outside_root_denied(self):
@@ -621,13 +624,12 @@ class GuardTest(unittest.IsolatedAsyncioTestCase):
         ]
         for name, args in cases:
             with self.subTest(case=name):
-                await self.assertDenied("outside", "save_issue", args, *tree, *others)
+                await self.assertDenied("outside", args, *tree, *others)
 
     async def test_relation_under_third_user_root_denied(self):
         other = "u-other"
         await self.assertDenied(
             "not owner-created",
-            "save_issue",
             {"id": "ROU-31", "blocks": ["ROU-32"]},
             issue(30, creator=other),
             issue(31, 30, creator=other),
@@ -635,7 +637,6 @@ class GuardTest(unittest.IsolatedAsyncioTestCase):
         )
         await self.assertDenied(
             "not owner-created",
-            "save_issue",
             {"id": "ROU-30", "relatedTo": ["ROU-31"]},
             issue(30, creator=other),
             issue(31, 30, creator=other),
@@ -644,10 +645,10 @@ class GuardTest(unittest.IsolatedAsyncioTestCase):
     async def test_reparent_checks_relations_against_new_root(self):
         tree = (issue(1), issue(2, 1, APP), issue(3, 1, APP), issue(10), issue(11, 10, APP))
         await self.assertDenied(
-            "outside", "save_issue", {"id": "ROU-2", "parentId": "ROU-10", "blocks": ["ROU-3"]}, *tree
+            "outside", {"id": "ROU-2", "parentId": "ROU-10", "blocks": ["ROU-3"]}, *tree
         )
         await self.assertAllowed(
-            "save_issue", {"id": "ROU-2", "parentId": "ROU-10", "blocks": ["ROU-11"]}, *tree
+            {"id": "ROU-2", "parentId": "ROU-10", "blocks": ["ROU-11"]}, *tree
         )
 
     async def test_lookups_memoised_per_call(self):
@@ -661,26 +662,25 @@ class GuardTest(unittest.IsolatedAsyncioTestCase):
 
         lookup.issue = counting
         args = {"title": "t", "parentId": "ROU-1", "blockedBy": ["ROU-2", "ROU-3", "ROU-4", "ROU-5", "ROU-6"]}
-        self.assertIsNone(await guard.decide("save_issue", args, lookup, POLICY))
+        self.assertIsNone(await guard._issue_error(args, lookup, POLICY))
         self.assertEqual(calls.count("uuid-1"), 0)
         self.assertEqual(calls.count("ROU-1"), 1)
         self.assertEqual(len(calls), 6)
 
     async def test_owner_issue_remove_relations_denied(self):
         await self.assertDenied(
-            "owner issue", "save_issue", {"id": "ROU-1", "removeBlocks": ["ROU-2"]}, issue(1), issue(2, 1, APP)
+            "owner issue", {"id": "ROU-1", "removeBlocks": ["ROU-2"]}, issue(1), issue(2, 1, APP)
         )
 
     async def test_relation_unknown_target_denied(self):
         await self.assertDenied(
-            "not found", "save_issue", {"title": "t", "parentId": "ROU-1", "blockedBy": ["ROU-9"]}, issue(1)
+            "not found", {"title": "t", "parentId": "ROU-1", "blockedBy": ["ROU-9"]}, issue(1)
         )
-        await self.assertDenied("not found", "save_issue", {"id": "ROU-2", "blocks": ["ROU-9"]}, issue(1), issue(2, 1, APP))
+        await self.assertDenied("not found", {"id": "ROU-2", "blocks": ["ROU-9"]}, issue(1), issue(2, 1, APP))
 
     async def test_relation_target_broken_chain_denied(self):
         await self.assertDenied(
             "relation target: parent chain broken",
-            "save_issue",
             {"id": "ROU-2", "blocks": ["ROU-3"]},
             issue(1),
             issue(2, 1, APP),
@@ -690,7 +690,6 @@ class GuardTest(unittest.IsolatedAsyncioTestCase):
     async def test_relation_lookup_failure_denied(self):
         await self.assertDenied(
             "lookup failed",
-            "save_issue",
             {"id": "ROU-2", "blocks": ["ROU-3"]},
             issue(1),
             issue(2, 1, APP),
@@ -702,13 +701,11 @@ class GuardTest(unittest.IsolatedAsyncioTestCase):
         siblings = [issue(n, 1, APP) for n in range(2, 14)]
         await self.assertDenied(
             "too many relations",
-            "save_issue",
             {"title": "t", "parentId": "ROU-1", "blockedBy": [f"ROU-{n}" for n in range(2, 8)], "relatedTo": [f"ROU-{n}" for n in range(8, 13)]},
             issue(1),
             *siblings,
         )
         await self.assertAllowed(
-            "save_issue",
             {"id": "ROU-2", "blocks": [f"ROU-{n}" for n in range(3, 13)]},
             issue(1),
             *siblings,
@@ -718,27 +715,27 @@ class GuardTest(unittest.IsolatedAsyncioTestCase):
         for value in ("ROU-2", [5], [""], None):
             with self.subTest(value=value):
                 await self.assertDenied(
-                    "blocks", "save_issue", {"id": "ROU-2", "blocks": value}, issue(1), issue(2, 1, APP)
+                    "blocks", {"id": "ROU-2", "blocks": value}, issue(1), issue(2, 1, APP)
                 )
 
     async def test_update_own_subissue_description_allowed(self):
         await self.assertAllowed(
-            "save_issue", {"id": "ROU-2", "description": "x", "title": "y"}, issue(1), issue(2, 1, APP)
+            {"id": "ROU-2", "description": "x", "title": "y"}, issue(1), issue(2, 1, APP)
         )
 
     async def test_update_unknown_target_denied(self):
-        await self.assertDenied("not found", "save_issue", {"id": "ROU-9", "description": "x"})
+        await self.assertDenied("not found", {"id": "ROU-9", "description": "x"})
 
     async def test_lookup_error_denied(self):
         await self.assertDenied(
-            "lookup failed", "save_issue", {"title": "t", "parentId": "ROU-1"}, issue(1), error=RuntimeError("boom")
+            "lookup failed", {"title": "t", "parentId": "ROU-1"}, issue(1), error=RuntimeError("boom")
         )
 
     async def test_slow_lookup_denied_within_budget(self):
         lookup = FakeLookup(issue(1), delay=5)
         loop = asyncio.get_running_loop()
         start = loop.time()
-        reason = await guard.decide("save_issue", {"title": "t", "parentId": "ROU-1"}, lookup, POLICY, timeout=0.05)
+        reason = await guard._issue_error({"title": "t", "parentId": "ROU-1"}, lookup, POLICY, timeout=0.05)
         self.assertEqual(reason, "lookup failed")
         self.assertLess(loop.time() - start, 1)
 
@@ -747,7 +744,7 @@ def ref(n):
     return {"id": f"uuid-{n}"}
 
 
-class RenamedWriteToolsTest(unittest.IsolatedAsyncioTestCase):
+class WriteToolsTest(unittest.IsolatedAsyncioTestCase):
     TREE = (issue(1), issue(2, 1, APP), issue(3, 1, APP), issue(10), issue(11, 10, APP), issue(20, creator=APP))
 
     async def decide(self, tool, args, *issues, **kwargs):
@@ -1201,35 +1198,35 @@ class LinearAppGuardTest(unittest.IsolatedAsyncioTestCase):
 
     async def test_guard_passes_other_servers(self):
         for server in ("linear", "context7"):
-            await self.call(self.make(), "save_issue", {"title": "t"}, server=server)
+            await self.call(self.make(), "CreateIssue", {"title": "t"}, server=server)
 
     async def test_guard_checks_the_owner_read_server(self):
         instance = guard.LinearAppGuard(guardrail_name="linear-app-guard", event_hook="pre_mcp_call", default_on=False)
         entities = [{"type": "Issue", "id": "ROU-1"}]
         await self.call(instance, "RetrieveEntities", {"entities": entities}, server="linear_read")
         await self.call(instance, "RetrieveEntities", server="linear_read")
-        for tool, arguments in (("save_issue", {}), ("RetrieveEntities", {"entities": [{"type": "Document", "id": "x"}]})):
+        for tool, arguments in (("CreateIssue", {}), ("RetrieveEntities", {"entities": [{"type": "Document", "id": "x"}]})):
             with self.subTest(tool=tool), self.assertRaises(HTTPException) as caught:
                 await self.call(instance, tool, arguments, server="linear_read")
             self.assertEqual(caught.exception.status_code, 403)
 
     async def test_guard_denies_top_level_create(self):
         with self.assertRaises(HTTPException) as caught:
-            await self.call(self.make(), "save_issue", {"team": "T", "title": "t"})
+            await self.call(self.make(), "CreateIssue", {"team": "T", "title": "t"})
         self.assertEqual(caught.exception.status_code, 403)
         self.assertEqual(caught.exception.detail, "linear-app guard: parent required")
 
     async def test_guard_denies_missing_server_name(self):
         with self.assertRaises(HTTPException) as caught:
-            await self.call(self.make(), "get_issue", {"id": "ROU-1"}, server=None)
+            await self.call(self.make(), "DescribeEntityTypes", {"types": ["Issue"]}, server=None)
         self.assertEqual(caught.exception.status_code, 403)
         self.assertEqual(caught.exception.detail, "linear-app guard: server unknown")
 
     async def test_guard_allows_subissue_under_owner_issue(self):
-        await self.call(self.make(issue(1)), "save_issue", {"title": "t", "parentId": "ROU-1"})
+        await self.call(self.make(issue(1)), "CreateIssue", {"title": "t", "parent": {"id": "ROU-1"}})
 
     async def test_guard_allows_read_tool_with_missing_arguments(self):
-        await self.call(self.make(), "list_teams")
+        await self.call(self.make(), "ListTeams")
 
     async def test_guard_denies_unlisted_tool(self):
         with self.assertRaises(HTTPException) as caught:
@@ -1250,11 +1247,6 @@ class LinearAppGuardTest(unittest.IsolatedAsyncioTestCase):
 
     async def test_listing_scan_shows_allowed_tools(self):
         for tool in (
-            "save_issue",
-            "save_comment",
-            "prepare_file_upload",
-            "get_issue",
-            "list_teams",
             "PrepareFileUpload",
             "RetrieveEntities",
             "ListTeams",
@@ -1273,27 +1265,27 @@ class LinearAppGuardTest(unittest.IsolatedAsyncioTestCase):
     async def test_guard_denies_svg_upload(self):
         with self.assertRaises(HTTPException) as caught:
             await self.call(
-                self.make(), "prepare_file_upload", {"filename": "x.svg", "contentType": "image/svg+xml", "size": 10}
+                self.make(), "PrepareFileUpload", {"filename": "x.svg", "contentType": "image/svg+xml", "size": 10}
             )
         self.assertEqual(caught.exception.status_code, 403)
         self.assertEqual(caught.exception.detail, "linear-app guard: content type not allowed")
 
-    async def test_save_issue_without_arguments_needs_no_lookup(self):
-        await self.call(self.make(error=RuntimeError("boom")), "save_issue")
+    async def test_create_without_arguments_needs_no_lookup(self):
+        await self.call(self.make(error=RuntimeError("boom")), "CreateIssue")
 
     async def test_guard_times_out_closed(self):
         loop = asyncio.get_running_loop()
         start = loop.time()
         with self.assertRaises(HTTPException) as caught:
             await self.call(
-                self.make(issue(1), delay=6), "save_issue", {"title": "t", "parentId": "ROU-1"}
+                self.make(issue(1), delay=6), "CreateIssue", {"title": "t", "parent": {"id": "ROU-1"}}
             )
         self.assertEqual(caught.exception.status_code, 403)
         self.assertLess(loop.time() - start, 5.5)
 
     async def test_guard_denies_delegate(self):
         with self.assertRaises(HTTPException) as caught:
-            await self.call(self.make(issue(1)), "save_issue", {"title": "t", "parentId": "ROU-1", "delegate": "me"})
+            await self.call(self.make(issue(1)), "CreateIssue", {"title": "t", "parent": {"id": "ROU-1"}, "delegate": "me"})
         self.assertEqual(caught.exception.status_code, 403)
         self.assertEqual(caught.exception.detail, "linear-app guard: delegate not allowed")
 
@@ -1301,7 +1293,7 @@ class LinearAppGuardTest(unittest.IsolatedAsyncioTestCase):
         instance = self.make(issue(1), error=RuntimeError("boom"))
         with self.assertLogs("LiteLLM Proxy", level="WARNING") as logs:
             with self.assertRaises(HTTPException):
-                await self.call(instance, "save_issue", {"title": "t", "parentId": "ROU-1"})
+                await self.call(instance, "CreateIssue", {"title": "t", "parent": {"id": "ROU-1"}})
         self.assertIn("boom", "\n".join(logs.output))
 
     async def test_guard_denies_when_policy_unconfigured(self):
@@ -1309,7 +1301,7 @@ class LinearAppGuardTest(unittest.IsolatedAsyncioTestCase):
             guardrail_name="linear-app-guard", event_hook="pre_mcp_call", default_on=True
         )
         with self.assertRaises(HTTPException) as caught:
-            await self.call(instance, "get_issue", {"id": "ROU-1"})
+            await self.call(instance, "DescribeEntityTypes", {"types": ["Issue"]})
         self.assertEqual(caught.exception.status_code, 403)
 
 
