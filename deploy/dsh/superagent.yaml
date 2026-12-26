@@ -10,6 +10,10 @@
 - id: dsh-superagent
   path: [managed, prompts]
   value:
+    communication:
+      append: >-
+        An empty DSH_SUPERAGENT_GITHUB_MESSAGE_LINE is this repository's setting, not a missing one: begin GitHub messages
+        and PR descriptions there without any such line, and do not copy one from earlier messages or pull requests.
     delivery:
       append: >-
         If DSH_SUPERAGENT_LINEAR_MODE is split, this ticket plans a Linear epic: write no code and create no branch or PR.
