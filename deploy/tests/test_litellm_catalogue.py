@@ -18,6 +18,8 @@ import yaml
 try:
     from litellm.repositories.plugin_publication import PluginPublicationError, resolve_plugin_version
 except ImportError:
+    if "LITELLM_VERSION" in os.environ:
+        raise
     resolve_plugin_version = None
 
 LITELLM = Path(__file__).resolve().parents[1] / "litellm"
