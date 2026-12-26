@@ -2,6 +2,7 @@
 
 import asyncio
 import importlib.util
+import os
 from pathlib import Path
 import unittest
 
@@ -1008,6 +1009,8 @@ class RenamedWriteToolsTest(unittest.IsolatedAsyncioTestCase):
 try:
     import litellm  # noqa: F401
 except ImportError:
+    if "LITELLM_VERSION" in os.environ:
+        raise
     httpx = None
 else:
     import httpx
@@ -1150,6 +1153,8 @@ class OwnerReadTest(unittest.TestCase):
 try:
     from litellm.integrations.custom_guardrail import MCP_SERVER_GUARDRAILS_KEY
 except ImportError:
+    if "LITELLM_VERSION" in os.environ:
+        raise
     MCP_SERVER_GUARDRAILS_KEY = None
 
 

@@ -78,7 +78,7 @@
     },
     {
       description: 'LiteLLM version the guardrail tests run against; tracks the image h-cloud deploys, not the github actions group',
-      matchDepNames: ['ghcr.io/berriai/litellm-database'],
+      matchDepNames: ['ghcr.io/berriai/litellm'],
       groupName: 'litellm',
       pinDigests: false,
     },
