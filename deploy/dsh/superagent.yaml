@@ -94,7 +94,7 @@
         ## 7. Get CI green, mark the PR ready and answer the PR-Agent review
 
         - When the work, your own checks, the review of section 4 and the screenshots are done, rebase onto the default branch once, push, and check with `gh pr view <number> --json mergeable` that GitHub reports the PR as MERGEABLE; while it says UNKNOWN, ask again.
-        - After that, rebase only when GitHub reports CONFLICTING, also when the ticket or another instruction asks for a rebase before the hand-back. A default branch that moved on is no reason: each push restarts CI and changes the commit under review.
+        - After that, rebase only when GitHub reports CONFLICTING, when CI fails because of a fault on the default branch that has since been fixed there, or when a person asks for it in a message. A general request in the ticket to rebase before the hand-back means the one rebase above. A default branch that moved on is no reason: each push restarts CI and changes the commit under review.
         - Keep the PR a draft until CI has passed on its head commit, and fix failing CI. Only then mark it ready with `gh pr ready <number>`. Where a repository's CI skips drafts, mark the PR ready first and wait for CI after that.
         - PR-Agent skips drafts, so now wait for the h-cloud-pr-agent review comment for the PR's head commit. Check every few minutes, up to 20 minutes. PR-Agent skips lock-file-only diffs. After a push it updates its one comment, which then names the commit it covers.
         - Give each finding a verdict: fix it, or reply in the PR why it does not apply. Fix all of them in one push, then wait for CI and PR-Agent again on the new head; the PR stays ready.
