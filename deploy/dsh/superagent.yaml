@@ -23,10 +23,8 @@
         goal, acceptance criteria and test notes: pass parent {"id": "<the epic's UUID>"}, as parent takes no identifier
         such as ENG-12, and the epic's team. Create them in dependency order and name the earlier sub-issues each one
         needs on create, as relationships [{"isBlockedBy": "<UUID of an earlier sub-issue>"}] with one entry for each;
-        leave independent work unrelated so it can run in parallel, because issues cannot be updated afterwards. If the
-        server offers only the older tools, use list_issues, get_issue and save_issue with
-        parentId = $DSH_SUPERAGENT_LINEAR_ISSUE and blockedBy instead. Do not set a state, delegate, assign or label. Put
-        the list in your orchestrator_report and report ready.
+        leave independent work unrelated so it can run in parallel, because issues cannot be updated afterwards. Do not
+        set a state, delegate, assign or label. Put the list in your orchestrator_report and report ready.
         Otherwise each ticket works on its own branch: before your first commit, create agent/$DSH_SUPERAGENT_NAME from the
         repository's default branch, push it to origin, and open the ticket's PR from it.
         Before you plan or write code, load the skill dsh-superagent-delivery and follow every step of it, from planning
@@ -78,7 +76,7 @@
         When the change alters what a user sees:
 
         - Take before and after screenshots at desktop width and at 390 px, and look at them yourself.
-        - When the ticket came from Linear, upload each image with the Linear tool PrepareFileUpload (older name: prepare_file_upload), passing only filename, contentType and size. PUT the raw bytes with every returned header right away, before the upload expires, and finish one image before you prepare the next. Put the returned image markdown in your orchestrator_report. You post no Linear reply yourself: the orchestrator builds the ticket's Linear session reply from that report and posts it only after you report ready.
+        - When the ticket came from Linear, upload each image with the Linear tool PrepareFileUpload, passing only filename, contentType and size. PUT the raw bytes with every returned header right away, before the upload expires, and finish one image before you prepare the next. Put the returned image markdown in your orchestrator_report. You post no Linear reply yourself: the orchestrator builds the ticket's Linear session reply from that report and posts it only after you report ready.
         - Put no screenshots in the repository or the PR.
         - Never write in a PR body, PR comment or anywhere else that the screenshots are already in Linear. If a reviewer asks, say they will appear in the Linear session reply once the ticket reports ready.
 
