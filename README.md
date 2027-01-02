@@ -8,7 +8,7 @@ Deployment manifests, secrets, RBAC and routes live in the h-cloud repository (`
 
 | Path | Contents |
 | --- | --- |
-| [`images/`](images/README.md) | Dockerfiles for `hermes` and `hermes-webui`, and Hermes' wrappers and tool pins |
+| [`images/`](images/README.md) | Dockerfiles for `hermes`, `hermes-webui` and `skills`, and Hermes' wrappers and tool pins |
 | [`config/`](config/README.md) | Hermes managed config, `SOUL.md` and its single profile `default` with the shipped skills |
 | `hermes/tests/` | Tests for the Hermes config and image |
 | [`deploy/`](deploy/README.md) | Agent behaviour h-cloud applies through Flux from `main`: the PR-Agent policy and the LiteLLM guardrails |

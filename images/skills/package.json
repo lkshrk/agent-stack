@@ -1,0 +1,9 @@
+{
+  "name": "skills-server",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@modelcontextprotocol/node": "2.1.3",
+    "@modelcontextprotocol/server": "2.6.0"
+  }
+}

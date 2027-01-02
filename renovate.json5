@@ -40,6 +40,15 @@
     },
     {
       customType: 'jsonata',
+      description: 'Skill sources: version tags follow tags, a branch follows its head',
+      fileFormat: 'json',
+      managerFilePatterns: ['/(^|/)images/skills/catalog\\.json$/'],
+      matchStrings: [
+        '$.( $tagged := $contains(ref, /^v\\d/); { "depName": repo, "packageName": $tagged ? repo : "https://github.com/" & repo, "datasource": $tagged ? "github-tags" : "git-refs", "currentValue": ref, "currentDigest": sha } )',
+      ],
+    },
+    {
+      customType: 'jsonata',
       description: 'Claude Code plugin pins in the LiteLLM skills seed',
       fileFormat: 'json',
       managerFilePatterns: ['/(^|/)deploy/litellm/skills-seed\\.json$/'],
@@ -59,9 +68,9 @@
   ],
   packageRules: [
     {
-      description: 'The gateway offers the skills seed plugins to every Claude Code client; the owner merges these bumps',
+      description: 'Every agent client gets these skills and plugins; the owner merges these bumps',
       matchManagers: ['custom.jsonata'],
-      matchFileNames: ['deploy/litellm/skills-seed.json'],
+      matchFileNames: ['deploy/litellm/skills-seed.json', 'images/skills/catalog.json'],
       automerge: false,
     },
     {

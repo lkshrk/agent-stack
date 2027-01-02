@@ -6,6 +6,13 @@ Built from the repository root (`docker build -f images/<name>/Dockerfile .`) an
 | --- | --- |
 | `hermes/` | Hermes with its managed configuration and profile from `config/hermes/`, git, the vault tooling and the h-cloud update tools |
 | `hermes-webui/` | Hermes web UI; pins the same Hermes image as `hermes/` (checked in CI) and ships the same tools, since it runs the agent in-process |
+| `skills/` | The agent skills from `catalog.json`, served over MCP at `/mcp` and as a Claude Code marketplace at `/marketplace.json` |
+
+## Skills
+
+`images/skills/catalog.json` is the one list of shared skills: each entry pins a repository to a commit and names the skills to take, or `*` for all. Skill names must be unique across entries. Only add repositories whose licence allows redistribution, because the image is public. Each entry becomes one Claude plugin.
+
+`PUBLIC_URL` is the `https://` address clients download the plugins from. `images/skills/test.sh <image>` tests a built image.
 
 ## Tools
 

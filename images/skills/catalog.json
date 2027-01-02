@@ -1,0 +1,38 @@
+[
+  {
+    "name": "useful-skills",
+    "repo": "lkshrk/useful-skills",
+    "ref": "v0.11.0",
+    "sha": "8f3f9e241a4e5873f650e17145229f662d21acfe",
+    "path": "skills",
+    "skills": ["*"],
+    "description": "Linear workflow, dependency upgrades, documentation, macOS maintenance and World of Warcraft planning"
+  },
+  {
+    "name": "obsidian-wiki",
+    "repo": "Ar9av/obsidian-wiki",
+    "ref": "main",
+    "sha": "727cf4cfe463272c09c6e92d9770223d3dd5db2b",
+    "path": "skills",
+    "skills": ["cross-linker", "llm-wiki", "wiki-context-pack", "wiki-ingest", "wiki-lint", "wiki-query", "wiki-setup", "wiki-update"],
+    "description": "Maintain the Obsidian knowledge vault"
+  },
+  {
+    "name": "agentgateway",
+    "repo": "agentgateway/website",
+    "ref": "main",
+    "sha": "c609163467a34c6c5948975b8802037ebd00f17a",
+    "path": "skills",
+    "skills": ["agentgateway-oss-standalone"],
+    "description": "Official skill for configuring the open-source agentgateway"
+  },
+  {
+    "name": "smart-docs",
+    "repo": "sopaco/deepwiki-rs",
+    "ref": "main",
+    "sha": "0935056cf5fe881f55474450f86876b71f61249a",
+    "path": "skills",
+    "skills": ["smart-docs"],
+    "description": "Codebase documentation with architecture diagrams"
+  }
+]
