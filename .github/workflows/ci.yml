@@ -60,7 +60,7 @@ jobs:
       - name: Images to build, only the changed ones when the changes are known
         id: images
         env:
-          ALL: '["hermes", "hermes-webui"]'
+          ALL: '["hermes", "hermes-webui", "skills"]'
           CHANGES: ${{ steps.filter.outputs.changes }}
         run: |
           if [ -n "$CHANGES" ]; then

@@ -40,8 +40,8 @@ runs:
         platforms: linux/amd64
         target: ${{ inputs.image == 'hermes' && 'test' || '' }}
         push: false
-        load: ${{ inputs.image == 'hermes-webui' }}
-        outputs: ${{ inputs.image != 'hermes-webui' && 'type=cacheonly' || '' }}
+        load: ${{ inputs.image != 'hermes' }}
+        outputs: ${{ inputs.image == 'hermes' && 'type=cacheonly' || '' }}
         tags: agent-stack/${{ inputs.image }}:ci
         cache-from: type=registry,ref=ghcr.io/${{ github.repository }}/${{ inputs.image }}:buildcache
     - name: Start hermes-webui offline and require a healthy agent
@@ -65,6 +65,10 @@ runs:
         grep -q 'Hermes agent critical imports verified' <(docker logs webui 2>&1)
         docker exec -u 10000 webui test -r /etc/hermes/config.yaml
         docker exec -u 10000 webui bash -lc 'for t in kubectl flux helm yq crane flate just gh rg skopeo; do command -v "$t"; done'
+    - name: Serve the skills offline over MCP and as a Claude marketplace
+      if: inputs.image == 'skills'
+      shell: bash
+      run: images/skills/test.sh agent-stack/skills:ci
     - name: Write the GHCR build cache
       id: cache
       if: inputs.write-cache == 'true'

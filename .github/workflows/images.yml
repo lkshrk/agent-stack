@@ -75,7 +75,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        image: [hermes, hermes-webui]
+        image: [hermes, hermes-webui, skills]
         include:
           - image: hermes
             app: hermes
