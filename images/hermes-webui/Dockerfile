@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1.29@sha256:572cebbc2b15e6f84c077742952674889cb63cd5e9b80abdffcbe587b6f19183
 # Keep HERMES_IMAGE identical to images/hermes/Dockerfile: the WebUI runs this agent in-process next to that gateway.
-ARG HERMES_IMAGE=docker.io/nousresearch/hermes-agent:v1.0.7@sha256:23c880e74ba785f7a6a39455a712bf2a1d4c798d63aa29034919a1464383c68f
+ARG HERMES_IMAGE=docker.io/nousresearch/hermes-agent:v1.1.2@sha256:9f8dd7b15c93167a77a9fc0b72eca822d1ff35c322f5cdd0381c3bb18ca3d312
 ARG WEBUI_IMAGE=ghcr.io/nesquena/hermes-webui:0.52.797@sha256:9a43f2f2d8228cf23c9c4bb7461a51aecfea9ab68978b214445aef67c5db8925
 
 FROM ${HERMES_IMAGE} AS hermes
