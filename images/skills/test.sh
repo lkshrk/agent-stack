@@ -7,7 +7,7 @@ net=skills-test-$$
 cleanup() { docker rm -f "$net" >/dev/null 2>&1 || true; docker network rm "$net" >/dev/null 2>&1 || true; rm -rf "$tmp"; }
 trap cleanup EXIT
 docker network create --internal "$net" >/dev/null
-docker run -d --name "$net" --network "$net" --read-only --cap-drop ALL -e PUBLIC_URL=https://skills.test "$image" >/dev/null
+docker run -d --name "$net" --network "$net" --read-only --cap-drop ALL -e PUBLIC_URL=https://skills.test/ "$image" >/dev/null
 base=http://$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$net"):8080
 curl -fsS --retry 20 --retry-delay 1 --retry-all-errors "$base/healthz" >/dev/null 2>&1 || { docker logs "$net"; exit 1; }
 
@@ -32,5 +32,7 @@ jq -r '.plugins[] | "\(.source.sha256) \(.source.url)"' "$tmp/marketplace.json" 
   unzip -Z1 "$tmp/p.zip" | sed -n 's|^skills/\([^/]*\)/SKILL.md$|skill://\1/SKILL.md|p'
 done | sort > "$tmp/plugins"
 [ -s "$tmp/mcp" ]
+[ "$(curl -s -o /dev/null -w '%{http_code}' --request-target // "$base")" = 404 ]
+curl -fsS "$base/healthz" >/dev/null
 diff "$tmp/mcp" "$tmp/plugins"
 echo "PASS: $(wc -l < "$tmp/mcp") skills over MCP and in $(jq '.plugins | length' "$tmp/marketplace.json") Claude plugins"

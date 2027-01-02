@@ -17,7 +17,7 @@ for (const { name, description } of sources) {
   const zip = await readFile(`${ROOT}/plugins/${name}.zip`);
   files.set(`/plugins/${name}.zip`, ['application/zip', zip]);
   const sha256 = createHash('sha256').update(zip).digest('hex');
-  plugins.push({ name, description, source: { source: 'archive', url: `${PUBLIC_URL}/plugins/${name}.zip`, sha256 } });
+  plugins.push({ name, description, source: { source: 'archive', url: new URL(`/plugins/${name}.zip`, PUBLIC_URL).href, sha256 } });
 }
 const marketplace = { name: 'h-cloud', owner: { name: 'h-cloud' }, plugins };
 files.set('/marketplace.json', ['application/json', JSON.stringify(marketplace)]);
@@ -30,7 +30,7 @@ const mcp = toNodeHandler(createMcpHandler(() => {
 }));
 
 const server = http.createServer((req, res) => {
-  const { pathname } = new URL(req.url, 'http://localhost');
+  const [pathname] = req.url.split('?', 1);
   if (pathname === '/mcp') return mcp(req, res);
   const file = files.get(pathname);
   if (!file || !['GET', 'HEAD'].includes(req.method)) return res.writeHead(404).end();
